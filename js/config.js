@@ -135,7 +135,7 @@ const PARAM_SCHEMA = [
       { key: 'drawDist', label: 'Scenery draw distance', min: 0.3, max: 2, step: 0.05, def: 1 },
       { key: 'glow', label: 'Glow effects', min: 0, max: 2, step: 0.05, def: 1 },
       { key: 'renderScale', label: 'Render resolution', min: 0.3, max: 2, step: 0.05, def: 1, hint: 'x screen pixels' },
-      { key: 'autoRes', label: 'Auto-lower resolution when slow', type: 'bool', def: true },
+      { key: 'autoRes', label: 'Keep the frame rate up (lower resolution, then shadows, when slow)', type: 'bool', def: true },
     ],
   },
   {

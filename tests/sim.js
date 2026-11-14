@@ -1103,6 +1103,27 @@ function run(race, secs, fn) {
 }
 
 // ---------------------------------------------------------------------------
+// Steering feel: an analog wheel is shaped so that small movements are small corrections.
+{
+  const g = loadGame(['config', 'util']);
+  const curve = (x, e) => g(`U.steerCurve(${x}, ${e})`);
+  let mono = true, odd = true, gentle = true;
+  for (const e of [0, 0.3, 0.4, 0.6]) {
+    for (let x = 0.05; x <= 1.0001; x += 0.05) {
+      if (curve(x, e) <= curve(x - 0.05, e)) mono = false;
+      if (Math.abs(curve(-x, e) + curve(x, e)) > 1e-9) odd = false;
+      if (e > 0 && x < 0.99 && curve(x, e) >= x) gentle = false;
+    }
+  }
+  check('the steering curve rises all the way, the same to the left as to the right', mono && odd);
+  check('...is gentler than the wheel everywhere short of full lock', gentle);
+  check('...and full lock is still full lock (also past the end of the travel)', [0, 0.4, 0.6].every((e) => curve(1, e) === 1 && curve(-1, e) === -1 && curve(1.7, e) === 1));
+  check('a tenth of the wheel steers about 6% at the normal feel, and straight through at Direct', Math.abs(curve(0.1, 0.4) - 0.0604) < 1e-6 && curve(0.1, 0) === 0.1, `${curve(0.1, 0.4)}`);
+  const dz = (x) => g(`U.deadzone(${x}, 0.12)`);
+  check('a dead zone has no jump at its edge and still reaches full lock', dz(0.1) === 0 && dz(-0.12) === 0 && dz(0.13) > 0 && dz(0.13) < 0.02 && dz(1) === 1 && dz(-1) === -1, `${dz(0.13)}`);
+}
+
+// ---------------------------------------------------------------------------
 // The big screen loads every script as a classic script into one global scope: two files
 // declaring the same top-level const/let/class name would stop the game from loading.
 {

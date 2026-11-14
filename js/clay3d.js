@@ -187,6 +187,15 @@ reflectedLight.indirectDiffuse += ( 1.0 - clayVis ) * uShade * BRDF_Lambert( mat
   },
 };
 
+// What is switched off to keep the frame rate up: the Edit Panel's own settings, and on a screen
+// that can't keep up whatever the frame-rate governor (Perf, in main.js) has taken away.
+const Quality = {
+  noShadows: false, // set by Perf once lowering the resolution isn't enough
+  shadows() {
+    return !!CFG.shadows && !this.noShadows;
+  },
+};
+
 // ---------------------------------------------------------------------------
 // Geometry kit: lumpy primitives with vertex colours, plus transforms and merging.
 const GK = {

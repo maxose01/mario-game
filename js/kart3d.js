@@ -622,13 +622,16 @@ function poseKart(m, k, time, dt, io) {
       m.shadow.visible = true;
       const slope = (k.loc.slope || 0) + (k.track.zoneSlope ? k.track.zoneSlope(k.loc) : 0);
       roadFrameQuat(k.loc, slope, k.head, m.shadow.quaternion);
-      m.shadow.position.set(k.x, gy, k.z).addScaledVector(P.n, 0.12);
-      const h = Math.max(0, k.y + lift - gy);
+      // (drawn between two steps the kart is a little behind where the simulation has it: the
+      // ground under it is taken from the same moment, so the shadow stays glued to the wheels)
+      const ty = k._now && k._now.on ? k._now.y : k.y;
+      m.shadow.position.set(k.x, gy + k.y - ty, k.z).addScaledVector(P.n, 0.12);
+      const h = Math.max(0, ty + lift - gy);
       const s = 1 / (1 + h * 0.25);
       // with real-time sun shadows on it is only a soft contact shade under the wheels
-      const real = CFG.shadows ? 0.78 : 1;
+      const real = Quality.shadows() ? 0.78 : 1;
       m.shadow.scale.set(s * real, 1, s * real);
-      m.shadow.material.opacity = s * (CFG.shadows ? 0.42 : 1);
+      m.shadow.material.opacity = s * (Quality.shadows() ? 0.42 : 1);
     }
   }
 }

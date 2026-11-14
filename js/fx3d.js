@@ -46,19 +46,31 @@ class ParticlePool {
   }
   spawn(x, y, z, vx, vy, vz, size, color, life, grav = 0, drag = 1, grow = 0) {
     if (this.n >= this.max) return;
-    const i = this.n++;
-    this.p.set([x, y, z], i * 3);
-    this.v.set([vx, vy, vz], i * 3);
+    // (written element by element: thousands of particles a second shouldn't each leave little
+    // arrays behind for the garbage collector)
+    const i = this.n++, i3 = i * 3;
+    const p = this.p, v = this.v, col = this.col;
+    p[i3] = x;
+    p[i3 + 1] = y;
+    p[i3 + 2] = z;
+    v[i3] = vx;
+    v[i3 + 1] = vy;
+    v[i3 + 2] = vz;
     this.life[i] = this.maxLife[i] = life;
     this.size[i] = size;
     this.grav[i] = grav;
     this.drag[i] = drag;
     this.grow[i] = grow;
     const c = this._c.set(color);
-    this.col.set([c.r, c.g, c.b], i * 3);
+    col[i3] = c.r;
+    col[i3 + 1] = c.g;
+    col[i3 + 2] = c.b;
     if (this.spin) {
       const a = Math.random() * TAU, u = Math.random() * 2 - 1, r = Math.sqrt(1 - u * u);
-      this.ax.set([Math.cos(a) * r, u, Math.sin(a) * r], i * 3);
+      const ax = this.ax;
+      ax[i3] = Math.cos(a) * r;
+      ax[i3 + 1] = u;
+      ax[i3 + 2] = Math.sin(a) * r;
       this.ang[i] = Math.random() * TAU;
       this.angV[i] = (Math.random() - 0.5) * 18;
     }
@@ -71,8 +83,15 @@ class ParticlePool {
         // swap with the last live particle
         const j = --this.n;
         if (i !== j) {
-          for (const arr of [this.p, this.v, this.col]) arr.copyWithin(i * 3, j * 3, j * 3 + 3);
-          for (const arr of [this.life, this.maxLife, this.size, this.grav, this.drag, this.grow]) arr[i] = arr[j];
+          this.p.copyWithin(i * 3, j * 3, j * 3 + 3);
+          this.v.copyWithin(i * 3, j * 3, j * 3 + 3);
+          this.col.copyWithin(i * 3, j * 3, j * 3 + 3);
+          this.life[i] = this.life[j];
+          this.maxLife[i] = this.maxLife[j];
+          this.size[i] = this.size[j];
+          this.grav[i] = this.grav[j];
+          this.drag[i] = this.drag[j];
+          this.grow[i] = this.grow[j];
           if (this.spin) {
             this.ax.copyWithin(i * 3, j * 3, j * 3 + 3);
             this.ang[i] = this.ang[j];
@@ -143,6 +162,19 @@ class RaceFX {
     this.objMeshes = new Map();
     this.ambient = this.buildAmbient();
     this.confettiT = 0;
+    this.buildSamples();
+  }
+
+  // One hidden sample of everything that is otherwise first built mid-race (a banana, both
+  // shells, a bomb and its blast, a boost ring's shock wave). They are never shown: RaceView.warm()
+  // draws them once before the start, so their shaders are compiled and their meshes uploaded by
+  // the time somebody throws the first shell (and they keep those shaders alive).
+  buildSamples() {
+    const g = (this.samples = new THREE.Group());
+    for (const o of [{ kind: 'banana' }, { kind: 'shell' }, { kind: 'shell', color: 'red' }, { kind: 'bomb' }, { kind: 'blast' }]) g.add(this.objectMesh(o));
+    g.add(this.shockMesh());
+    g.visible = false;
+    this.scene.add(g);
   }
 
   dispose() {
@@ -548,6 +580,9 @@ class RaceFX {
     const nx = -Math.sin(head), nz = Math.cos(head);
     return this._v.set(r.x + nx * Math.sin(a) * R, r.y + Math.cos(a) * R, r.z + nz * Math.sin(a) * R);
   }
+  shockMesh() {
+    return new THREE.Mesh(RING_GEO(), new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, fog: true }));
+  }
   // Someone flew through: a burst of gold round the rim and a shock ring blowing outward.
   ringBurst(ring) {
     const rm = this.ringMeshes.find((q) => q.r === ring || q.r.id === ring.id);
@@ -563,7 +598,7 @@ class RaceFX {
     }
     let s = this.shocks.find((q) => !q.mesh.visible);
     if (!s && this.shocks.length < 4) {
-      const mesh = new THREE.Mesh(RING_GEO(), new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, fog: true }));
+      const mesh = this.shockMesh();
       this.scene.add(mesh);
       s = { mesh };
       this.shocks.push(s);

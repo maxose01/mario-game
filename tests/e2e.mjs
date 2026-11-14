@@ -172,7 +172,13 @@ try {
   await ana.click('#optBuzz button[data-v="light"]');
   const lobbySheet = await ana.evaluate(() => ({ open: !document.getElementById('sheet').hidden, pause: !document.getElementById('pauseBtn').hidden, done: document.getElementById('sheetClose').textContent, steer: P.opts.steer, haptics: P.opts.haptics, saved: JSON.parse(localStorage.getItem('claykart.pad.opts')).steer }));
   check('the controller settings open from the lobby (steering, haptics, full screen)', lobbySheet.open && !lobbySheet.pause && lobbySheet.done === 'Done' && lobbySheet.steer === 'buttons' && lobbySheet.haptics === 'light' && lobbySheet.saved === 'buttons', JSON.stringify(lobbySheet));
+  // the steering feel: not for arrow buttons, chosen and remembered for the wheel
+  const feelOff = await ana.evaluate(() => [...document.querySelectorAll('#optFeel button')].every((b) => b.disabled));
   await ana.click('#optSteer button[data-v="drag"]');
+  await ana.click('#optFeel button[data-v="soft"]');
+  const feel = await ana.evaluate(() => ({ feel: P.opts.feel, saved: JSON.parse(localStorage.getItem('claykart.pad.opts')).feel, note: document.getElementById('feelNote').textContent, on: [...document.querySelectorAll('#optFeel button')].every((b) => !b.disabled) }));
+  check('the steering feel is chosen in the controller settings (and is not for arrow buttons)', feelOff && feel.on && feel.feel === 'soft' && feel.saved === 'soft' && /^Soft/.test(feel.note), JSON.stringify(feel));
+  await ana.click('#optFeel button[data-v="normal"]');
   await ana.click('#optBuzz button[data-v="full"]');
   await ana.click('#sheetClose');
 
@@ -222,6 +228,10 @@ try {
   check('leader phone starts the race', true);
   check('two-player split screen', await host.evaluate(() => App.view.views.length === 2 && App.race.karts.length === 8));
   check('race is on Sherbet Slopes, 1 lap', await host.evaluate(() => App.race.track.id === 'sherbet' && App.race.laps === 1));
+  // every shader is compiled before the race is shown (checked again once it has been driven)
+  const programsAtStart = await host.evaluate(() => (window.__programs = new Set(App.renderer.info.programs.map((p) => p.id))).size);
+  // hidden samples of what is otherwise first built mid-race (a shell, a bomb, its blast...)
+  check('the effects built mid-race have samples ready from the start', await host.evaluate(() => App.view.fx.samples.children.length >= 6 && !App.view.fx.samples.visible));
   // run the intro and countdown with the phones' real (auto-gas) controls
   const stalls = await host.evaluate(() => {
     const r = App.race;
@@ -236,11 +246,111 @@ try {
   });
   check('auto-gas phones do not flood the engine on the grid', stalls === 0, `${stalls} stalls`);
 
+  // ---- drawing between two simulation steps ----
+  // a frame shows the karts where they are a fraction of the way through the last step, and the
+  // real state is back before the next step
+  const smooth = await host.evaluate(
+    () =>
+      new Promise((done) => {
+        const k = App.race.karts[0], view = App.view, upd = view.update;
+        const rows = [];
+        let n = 0;
+        view.update = function (dt, ev) {
+          const now = k._now && k._now.on ? k._now : null;
+          rows.push({ a: App.alpha, drawn: k.x, was: k._was ? k._was.x : null, now: now ? now.x : k.x, on: !!now });
+          return upd.call(view, dt, ev);
+        };
+        const draw = App.draw;
+        App.draw = function (dt) {
+          draw.call(App, dt);
+          if (++n < 6) return;
+          App.draw = draw;
+          view.update = upd;
+          setTimeout(() => done({ rows, applied: !!Smooth.race, x: k.x, real: rows.length ? rows[rows.length - 1].now : null }), 0);
+        };
+      }),
+  );
+  const lerped = smooth.rows.filter((r) => r.was !== null && Math.abs(r.was + (r.now - r.was) * Math.max(0, Math.min(1, r.a)) - r.drawn) < 1e-6).length;
+  check('frames are drawn between two simulation steps', smooth.rows.length >= 6 && lerped === smooth.rows.length && smooth.rows.some((r) => r.on && r.a > 0 && r.a < 1 && r.now !== r.was), JSON.stringify(smooth.rows.slice(-2)));
+  check('...and the real state is back once the frame is drawn', !smooth.applied && smooth.x === smooth.real, JSON.stringify({ applied: smooth.applied, x: smooth.x, real: smooth.real }));
+
+  // ---- the frame-rate governor (fed frame times by hand) ----
+  const gov = await host.evaluate(() => {
+    const keep = { frame: Perf.frame, save: Perf.save, autoRes: CFG.autoRes, shadows: CFG.shadows };
+    const real = Perf.frame.bind(Perf);
+    Perf.frame = () => {}; // (the real loop stays out of it)
+    Perf.save = () => {};
+    Object.assign(CFG, { autoRes: true, shadows: true });
+    const reset = () => Object.assign(Perf, { scale: 1, t: 0, slowT: 0, n: 0, calm: 0, hold: 0, from: null, capped: 0, triedShadows: false }) && (Quality.noShadows = false);
+    const secs = (n, dt) => {
+      for (let i = 0; i < n; i++) {
+        Perf.hold = 0;
+        for (let t = 0; t < 1.0001; t += dt) real(dt);
+      }
+      return { scale: Math.round(Perf.scale * 100) / 100, shadows: Quality.shadows(), capped: Perf.capped > 0 };
+    };
+    reset();
+    const out = { px0: App.pxW };
+    out.down2 = secs(2, 1 / 30); // two slow seconds: two steps of resolution
+    out.px2 = App.pxW;
+    out.down3 = secs(1, 1 / 30); // then the shadows
+    out.racing = secs(8, 1 / 60); // smooth again, but somebody is steering: nothing comes back
+    reset();
+    out.hz50 = secs(3, 1 / 50); // a 50 Hz screen is not a slow one
+    out.hz30 = secs(8, 1 / 30); // a screen that only shows 30 a second: everything is given back
+    Object.assign(Perf, { frame: keep.frame, save: keep.save });
+    Object.assign(CFG, { autoRes: keep.autoRes, shadows: keep.shadows });
+    reset();
+    App.resize(true);
+    return out;
+  });
+  check('a stuttering screen loses resolution first, then the real-time shadows', gov.down2.scale === 0.72 && gov.down2.shadows && gov.px2 < gov.px0 && gov.down3.scale === 0.72 && !gov.down3.shadows, JSON.stringify(gov));
+  check('...and gets nothing back while somebody is steering', gov.racing.scale === 0.72 && !gov.racing.shadows, JSON.stringify(gov.racing));
+  check('a 50 Hz screen keeps everything; one that is no quicker with everything off gets it all back', gov.hz50.scale === 1 && gov.hz50.shadows && gov.hz30.scale === 1 && gov.hz30.shadows && gov.hz30.capped, JSON.stringify(gov));
+
   // ---- phone input ----
   const steerBox = await ana.locator('#steer').boundingBox();
   const cx = steerBox.x + steerBox.width / 2, cy = steerBox.y + steerBox.height / 2;
+  // a small movement of the wheel is a small correction (the normal steering feel)...
+  const feel0 = await ana.evaluate(() => ({ feel: P.opts.feel, on: document.querySelector('#optFeel .on') && document.querySelector('#optFeel .on').textContent }));
+  check('the steering feel starts at Normal', feel0.feel === 'normal' && feel0.on === 'Normal', JSON.stringify(feel0));
   await ana.mouse.move(cx, cy);
   await ana.mouse.down();
+  await ana.mouse.move(cx + 24, cy, { steps: 3 });
+  await host.waitForFunction(() => Party.players[0].ctl.steer > 0.05, null, { timeout: 5000 }).catch(() => {});
+  const small = { host: await host.evaluate(() => Party.players[0].ctl.steer), wheel: await ana.evaluate(() => P.dragSteer) };
+  check('a small drag of the wheel steers gently', small.wheel === 0.2 && Math.abs(small.host - 0.125) < 0.006, JSON.stringify(small));
+  // ...and with Direct the same drag steers a good deal more (a shorter wheel, straight through)
+  await ana.evaluate(() => {
+    P.opts.feel = 'direct';
+    applyOpts();
+  });
+  await ana.mouse.move(cx + 25, cy);
+  await ana.mouse.move(cx + 24, cy);
+  await host.waitForFunction(() => Party.players[0].ctl.steer > 0.2, null, { timeout: 5000 }).catch(() => {});
+  const direct = await host.evaluate(() => Party.players[0].ctl.steer);
+  check('...and more with the Direct feel', Math.abs(direct - 24 / 90) < 0.006, `steer ${direct}`);
+  await ana.evaluate(() => {
+    P.opts.feel = 'normal';
+    applyOpts();
+  });
+  // steering goes out as the finger moves, not on a timer: a slow drag arrives in many small steps
+  await host.evaluate(() => {
+    const p = Party.players[0], seen = (window.__steers = []);
+    const pm = Party.phoneMessage;
+    Party.phoneMessage = function (pid, m) {
+      if (m && m.t === 'in' && this.byPid.get(pid) === p && seen[seen.length - 1] !== m.s) seen.push(m.s);
+      return pm.call(this, pid, m);
+    };
+    window.__unwatch = () => (Party.phoneMessage = pm);
+  });
+  for (let x = 26; x <= 60; x += 2) {
+    await ana.mouse.move(cx + x, cy);
+    await wait(12);
+  }
+  await wait(300);
+  const steps = await host.evaluate(() => (window.__unwatch(), window.__steers));
+  check('a slow drag reaches the big screen in small steps, as the finger moves', steps.length >= 12 && steps.every((s, i) => i === 0 || Math.abs(s - steps[i - 1]) < 0.06), `${steps.length} steps: ${steps.join(' ')}`);
   await ana.mouse.move(cx + 140, cy, { steps: 4 });
   await host.waitForFunction(() => Party.players[0].ctl.steer > 0.6, null, { timeout: 5000 }).catch(() => {});
   check('drag steering reaches the kart', (await host.evaluate(() => Party.players[0].ctl.steer)) > 0.6, `steer ${await host.evaluate(() => Party.players[0].ctl.steer)}`);
@@ -282,8 +392,14 @@ try {
   // ---- haptics ----
   const vibs = () => ana.evaluate(() => window.__vib.splice(0));
   await vibs();
-  await ana.click('.b-brake');
-  check('a key press clicks the vibration motor', (await vibs()).some((p) => Array.isArray(p) && p.length === 1 && p[0] <= 10));
+  // (a click never cuts a jolt from the race short, so press between jolts)
+  let clicked = false;
+  for (let i = 0; i < 5 && !clicked; i++) {
+    await ana.waitForFunction(() => performance.now() >= Buzz.until, null, { timeout: 5000 }).catch(() => {});
+    await ana.click('.b-brake');
+    clicked = (await vibs()).some((p) => Array.isArray(p) && p.length === 1 && p[0] <= 10);
+  }
+  check('a key press clicks the vibration motor', clicked);
   await host.evaluate(() => App.race.emit('wall', App.race.karts[Party.players[0].kartIdx], 20));
   await ana.waitForFunction(() => window.__vib.some((p) => Array.isArray(p) && p[0] === 68), null, { timeout: 4000 }).catch(() => {});
   const wallBuzz = await vibs();
@@ -375,6 +491,24 @@ try {
   check('the phone rebuilds its link by itself and Bo drives again', !relink.auto && relink.connected && relink.log.some((l) => /^phone-relink: P2 Bo's phone: No answer from the big screen for \d+\.\d s: reconnected$/.test(l)), JSON.stringify(relink));
   await bo.waitForSelector('#overlay', { state: 'hidden', timeout: 10000 }).catch(() => {});
   check('...with its controller back on screen', (await bo.isVisible('#v-race')) && !(await bo.isVisible('#overlay')));
+
+  // by now the race has been driven, paused, restarted on and thrown things in: nothing had to be
+  // compiled along the way
+  const compiled = await host.evaluate(() => {
+    // (what a late shader is used by says what the warm-up missed)
+    const late = App.renderer.info.programs.filter((p) => !window.__programs.has(p.id));
+    return late.map((p) => {
+      const users = new Set();
+      App.view.world.scene.traverse((o) => {
+        for (const m of [].concat(o.material || [])) {
+          const mp = App.renderer.properties.get(m);
+          if (mp && mp.currentProgram === p) users.add(`${o.name || o.type}/${m.type}${m.transparent ? '/transparent' : ''}`);
+        }
+      });
+      return `${p.name} (${[...users].slice(0, 3).join(', ') || 'no material in the race scene'})`;
+    });
+  });
+  check('no shader was compiled after the race started', compiled.length === 0, `${programsAtStart} at the start, then: ${compiled.join('; ')}`);
 
   // ---- finish ----
   // (the autopilot drives everyone home in slices, with a breather after each, so the big screen

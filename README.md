@@ -24,8 +24,8 @@ npm start            # or: node server.js   (no install needed, Node 18+)
    the same Wi-Fi as the server.
 4. On the phone: pick a racer, kart, wheels and paint (buy more with the coins in your own wallet), then
    tap **I'm ready!**. **Controls** (next to it) sets the steering (drag, tilt or arrow
-   buttons), auto-gas, haptics and full screen before the race (− opens the same settings
-   mid-race). The first player is the race leader and can choose the course, laps,
+   buttons), the steering feel (see **Smooth racing** below), auto-gas, haptics and full screen
+   before the race (− opens the same settings mid-race). The first player is the race leader and can choose the course, laps,
    engine class, bots and items from their phone; the big screen has the same controls. A race
    only starts once every phone has tapped Ready: the big screen's lobby list gives each
    racer's seat a green READY or amber NOT READY badge (also shown under their name over their
@@ -127,6 +127,42 @@ Android phones get all of it. iPhones don't let web pages drive the vibration mo
 makes, so an iPhone feels single taps for key presses and the bigger moments where iOS allows
 it, but no rumble.
 
+### Smooth racing
+
+Missing a corner should be your own doing, so the picture, the wheel and the link between them
+are kept even:
+
+- **No stalls mid-race.** Before a race is shown, the big screen compiles every shader and
+  uploads every mesh of the course, the karts, the hazards and the effects (also the ones first
+  seen mid-race: a thrown shell, a bomb's blast). Without that, each was compiled the first time
+  it came into view, and the picture froze for a frame or more every time. Building a course
+  takes a little longer for it; the phones wait (up to 30 s) until the big screen says go.
+- **Even motion at any screen rate.** The race moves in fixed steps of 1/60 s; each frame draws
+  the karts where they are in between two steps (`Smooth` in `js/view.js`). A 50 Hz TV, a 120 or
+  144 Hz monitor, or a screen that drops a frame now and then no longer shows the karts
+  juddering against the camera.
+- **The frame rate comes first.** With **Keep the frame rate up** on (Edit Panel, on by
+  default) the big screen watches for frames that miss the screen's refresh. When there are
+  many, it lowers the 3D resolution in steps down to 72%, then switches the real-time shadows
+  off, then goes on down to 50%. It only gives quality back while nobody is steering (the title
+  screen's race, a race's intro and countdown), and it remembers what the screen settled on for
+  the next visit. A screen that is no quicker with everything taken away (a TV fed 30 pictures a
+  second) gets everything back. The 3D view is also never drawn with more pixels than 2560 x
+  1440 (times the Edit Panel's render resolution): on a 4K or retina screen that halves the
+  graphics card's work, and the HUD keeps the screen's full sharpness.
+- **A wheel that answers at once.** The phone sends its steering the moment the finger moves
+  (it used to go out up to twenty times a second), and buttons the moment they are pressed.
+- **A gentle middle.** The wheel's travel is shaped so that a small movement is a small
+  correction, while full lock is still full lock. **Steering feel** in the controller settings
+  picks how: **Soft** (a long wheel, very gentle around the middle), **Normal** (the default) or
+  **Direct** (a short wheel that answers straight through, as it used to). Tilt steering is
+  shaped the same way and eased against the sensor's trembling; a gamepad's stick and the big
+  screen's own touch pad get the gentle middle too.
+
+The Edit Panel's readout shows the frame rate, what the automatic quality has settled on, and
+how long each phone's link takes there and back. If the picture still trails the wheel, check
+the TV's **game mode**: without it many TVs hold every picture back for a tenth of a second.
+
 ## What's in it
 
 **Five courses**, each with a key-locked hidden route (the first four run from easiest to hardest;
@@ -222,11 +258,12 @@ homing, spin-out times, bomb blast, star power; bot pace, cornering, rubber-band
 aggression, key hunting and the staff ghost; the chase camera (including how far it leans on
 banked roads, and boost speed lines); and the clay look itself (stop-motion rate, wobble, rim
 shading, squash and stretch, grain, vignette, haze, particles, real-time shadows, glow, scenery
-draw distance and render resolution, with automatic resolution scaling for slow TVs).
+draw distance and render resolution, with automatic quality for slow screens: see **Smooth
+racing**).
 
 It also has feel presets (Drift King, 200cc Rush, Ice Rink, Moon Clay, Item Frenzy, Chill Bots),
-a live readout (FPS, resolution, speed, surface, drift charge, boost, place, lap or section,
-road position), playtest tools (give any item, hand out keys, open every gate, star power, max
+a live readout (FPS, resolution, the automatic quality, each phone's link time, speed, surface,
+drift charge, boost, place, lap or section, road position), playtest tools (give any item, hand out keys, open every gate, star power, max
 coins, skip a lap (on a point-to-point run: skip to the next checkpoint), finish the race, +100
 garage coins, unlock every part, autopilot), the health log (only in developer mode, a switch
 at the bottom of the panel) and JSON copy/paste for sharing tweaks.
@@ -291,12 +328,14 @@ js/ai.js            bot drivers (pure)
 js/race.js          grid, countdown, laps or sections, positions, bumping, rubber-banding, the
                     cargo-plane intro, staff ghosts (pure)
 js/haptics.js       what each phone's racer feels: jolts and the continuous rumble (pure)
-js/clay3d.js        clay materials (boil, rim shading, fingerprints) and lumpy geometry kit
+js/clay3d.js        clay materials (boil, rim shading, fingerprints), lumpy geometry kit, and the
+                    quality switch the frame-rate governor flips
 js/world3d.js       builds a course in 3D: terrain, roads, walls, water and lava, scenery
 js/sky3d.js         lights and sun shadows, sky, clouds and distant backdrops
 js/kart3d.js        clay karts and drivers (gliders, hover wheels)
 js/fx3d.js          particles, item boxes, coins, keys, shells, rings, hazards, rescue clouds
-js/view.js          split-screen cameras and the race HUD
+js/view.js          split-screen cameras and the race HUD, drawing between simulation steps, and
+                    the warm-up that readies every shader and mesh before a race
 js/scenes3d.js      the clay showroom behind the lobby, garage and podium
 js/party.js         player slots, phones, every racer's wallet (coins and parts)
 js/net.js           local WebSocket and online WebRTC transports
@@ -311,8 +350,9 @@ js/input.js         keyboard, gamepad and touch input, menu navigation
 js/editpanel.js     Edit Panel
 js/monitor.js       race health monitor: the input watchdog's log, stuck and bad-number checks,
                     notifications, the health log (browser and server)
-js/main.js          app flow, race sounds and section music, the fixed-timestep loop
-js/pad.js           phone controller logic
+js/main.js          app flow, race sounds and section music, the fixed-timestep loop, and the
+                    frame-rate governor (automatic resolution and shadows)
+js/pad.js           phone controller logic (the wheel's steering feel, input sent as it changes)
 js/buzz.js          the phone's haptics engine (vibration patterns, iPhone taps)
 tests/sim.js        headless race and mechanics tests (Node)
 tests/load.js       loads the pure simulation scripts into Node
@@ -354,13 +394,20 @@ npm run test:e2e     # big screen + two phones in Chromium (needs Playwright)
   hits by impact, bumps on both phones, the revving engine, nearby stompers, and a vibration
   pattern on the phone for every jolt the big screen can send. And every race ends: the finish
   window after the first human is home, the time cap with nobody home, and the rescue cloud
-  for a wedged kart (but not for one nobody is driving).
+  for a wedged kart (but not for one nobody is driving). The steering curve is checked too:
+  it rises all the way, is gentler than the wheel everywhere short of full lock, and full lock
+  stays full lock.
 - `tests/e2e.mjs` starts the server, opens the big screen and two emulated phones, joins the
   room from the QR link, customises and buys parts, checks that nobody can start a race until
   every phone is ready (in the lobby and on the results screen), readies up, starts from the
   leader's phone,
   steers with phone input, checks split screen, finishes the race and checks the results, the
-  coin bank, the garage and the Edit Panel. Then it picks Mount Wobble from the leader's phone
+  coin bank, the garage and the Edit Panel. For smooth racing it checks that frames are drawn
+  between two simulation steps (and the real state is back afterwards), that no shader is
+  compiled after the race has started, that the frame-rate governor takes resolution first and
+  shadows second, gives nothing back while somebody steers and leaves a 50 Hz screen alone,
+  that a small drag of the wheel steers gently (more with the Direct feel), and that a slow
+  drag reaches the big screen in small steps as the finger moves. Then it picks Mount Wobble from the leader's phone
   (all five courses listed, laps disabled), starts the run and checks the phone's HUD counts
   the sections and the music follows them. It does the same on Fable Fair, where the sections
   are laps: each has its own song and title card, and the last says FINAL LAP. On the phone it also checks the Y button throws the

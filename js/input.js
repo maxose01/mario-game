@@ -121,9 +121,10 @@ const Input = {
     out.gas = out.brake = out.drift = out.item = out.back = false;
     if (!p) return out;
     const b = (i) => !!(p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.4));
-    let ax = p.axes[0] || 0;
-    if (Math.abs(ax) < 0.15) ax = 0;
-    out.steer = U.clamp(ax * 1.15 + (b(15) ? 1 : 0) - (b(14) ? 1 : 0), -1, 1);
+    // the stick: a dead zone without a jump at its edge, full lock a little before the rim, and
+    // the same gentle middle as the phone's wheel (the d-pad is all or nothing)
+    const ax = U.steerCurve(U.deadzone(U.clamp((p.axes[0] || 0) * 1.1, -1, 1), 0.12), 0.3);
+    out.steer = U.clamp(ax + (b(15) ? 1 : 0) - (b(14) ? 1 : 0), -1, 1);
     out.brake = b(1) || b(6);
     out.gas = autoGas ? !out.brake : b(0) || b(7);
     out.drift = b(5) || b(4);

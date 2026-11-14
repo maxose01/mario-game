@@ -14,6 +14,19 @@ const U = {
   sign(v) {
     return v > 0 ? 1 : v < 0 ? -1 : 0;
   },
+  // An analog steering input (-1..1) shaped so that small movements steer gently and full lock
+  // is still full lock: a blend of the input itself and its cube. expo 0 = straight through,
+  // 1 = all cube. (At expo 0.4 a tenth of the way steers 6%, halfway 35%.)
+  steerCurve(x, expo = 0.4) {
+    const a = Math.min(1, Math.abs(x));
+    return (x < 0 ? -1 : 1) * (a * (1 - expo) + a * a * a * expo);
+  },
+  // A stick's or a tilt's dead zone, without the jump at its edge: 0 inside it, then rising
+  // from 0 to 1 over the rest of the travel.
+  deadzone(x, dz) {
+    const a = Math.abs(x);
+    return a <= dz ? 0 : (x < 0 ? -1 : 1) * Math.min(1, (a - dz) / (1 - dz));
+  },
   // Deterministic integer hash -> [0, 1).
   hash(n) {
     n = (n | 0) ^ 0x9e3779b9;

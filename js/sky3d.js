@@ -232,7 +232,7 @@ class Sky3D {
     sh.normalBias = 0.06;
     Object.assign(sh.camera, { left: -80, right: 80, top: 80, bottom: -80, near: 1, far: 380 });
     sh.camera.updateProjectionMatrix();
-    sun.castShadow = !!CFG.shadows;
+    sun.castShadow = Quality.shadows();
     this.keep(sun);
     // a soft fill from the opposite side keeps the shade side from going flat
     const fill = new THREE.DirectionalLight(mood.fill, 0.3);
@@ -1007,10 +1007,14 @@ class Sky3D {
 
   // ---------- per frame ----------
   // Keep the sky centred on whichever camera is drawing (clouds and backdrops keep their height).
+  // (The race view refreshes the scene's matrices once per frame, before its views are drawn, so
+  // what moves per view is refreshed here.)
   follow(camera) {
     const p = camera.position;
     this.sky.position.copy(p);
     this.far.position.set(p.x, 0, p.z);
+    this.sky.updateMatrixWorld(true);
+    this.far.updateMatrixWorld(true);
   }
 
   // Drift the cloud layers; twinkle the stars and let shooting stars cross the sky.

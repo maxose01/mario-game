@@ -7,6 +7,111 @@
 // The chase camera rolls with the road's banking (more on anti-gravity road), pulls back and
 // widens while gliding, and kicks its field of view on boosts. Each view re-aims the sun's
 // shadow box at its own kart right before it is drawn.
+// The race itself moves in fixed steps of 1/60 s; the screen draws whenever it is ready. Smooth
+// (below) puts the karts where they are in between two steps for the frame being drawn, so the
+// picture moves evenly whatever the screen's rate, and warm() readies every shader and mesh
+// before the start, so nothing has to be compiled the first time it comes into view.
+
+// Drawing between two simulation steps. A frame rarely falls exactly on a step: on a screen that
+// isn't a steady 60 Hz (50 Hz TVs, 120 and 144 Hz monitors, any screen that drops a frame) a
+// frame would show none, one or two steps of movement, and the karts would judder against the
+// camera, which follows in frame time. So the loop remembers where everything was before the
+// last step (save), draws it a fraction of the way to where it is now (apply), and puts the real
+// state back before the next step (restore). A rescue or any other jump is a cut, not a slide.
+const Smooth = {
+  race: null,
+  save(race) {
+    for (const k of race.karts) {
+      const p = k._was || (k._was = {});
+      p.x = k.x;
+      p.y = k.y;
+      p.z = k.z;
+      p.head = k.head;
+      p.bank = k.bank;
+      p.pitch = k.slopePitch;
+      p.steer = k.steer;
+    }
+    // thrown shells, bananas and bombs
+    for (const o of race.items.objects) {
+      const p = o._was || (o._was = {});
+      p.x = o.x;
+      p.y = o.y;
+      p.z = o.z;
+    }
+    race._wasIntroT = race.introT;
+  },
+  // a: 0 = where things were before the last step .. 1 = where they are now
+  apply(race, a) {
+    if (this.race) this.restore();
+    if (!(a < 1) || race._wasIntroT === undefined) return;
+    a = Math.max(0, a);
+    this.race = race;
+    for (const k of race.karts) {
+      const p = k._was, n = k._now || (k._now = {});
+      n.on = false;
+      if (!p) continue;
+      const dx = k.x - p.x, dy = k.y - p.y, dz = k.z - p.z, dh = k.head - p.head;
+      if (dx * dx + dy * dy + dz * dz > 9 || Math.abs(dh) > 1) continue;
+      n.on = true;
+      n.x = k.x;
+      n.y = k.y;
+      n.z = k.z;
+      n.head = k.head;
+      n.bank = k.bank;
+      n.pitch = k.slopePitch;
+      n.steer = k.steer;
+      k.x = p.x + dx * a;
+      k.y = p.y + dy * a;
+      k.z = p.z + dz * a;
+      k.head = p.head + dh * a;
+      k.bank = p.bank + (k.bank - p.bank) * a;
+      k.slopePitch = p.pitch + (k.slopePitch - p.pitch) * a;
+      k.steer = p.steer + (k.steer - p.steer) * a;
+    }
+    for (const o of race.items.objects) {
+      const p = o._was, n = o._now || (o._now = {});
+      n.on = false;
+      if (!p) continue;
+      const dx = o.x - p.x, dy = o.y - p.y, dz = o.z - p.z;
+      if (dx * dx + dy * dy + dz * dz > 9) continue;
+      n.on = true;
+      n.x = o.x;
+      n.y = o.y;
+      n.z = o.z;
+      o.x = p.x + dx * a;
+      o.y = p.y + dy * a;
+      o.z = p.z + dz * a;
+    }
+    race._nowIntroT = race.introT;
+    race.introT = race._wasIntroT + (race.introT - race._wasIntroT) * a;
+  },
+  restore() {
+    const race = this.race;
+    if (!race) return;
+    this.race = null;
+    for (const k of race.karts) {
+      const n = k._now;
+      if (!n || !n.on) continue;
+      n.on = false;
+      k.x = n.x;
+      k.y = n.y;
+      k.z = n.z;
+      k.head = n.head;
+      k.bank = n.bank;
+      k.slopePitch = n.pitch;
+      k.steer = n.steer;
+    }
+    for (const o of race.items.objects) {
+      const n = o._now;
+      if (!n || !n.on) continue;
+      n.on = false;
+      o.x = n.x;
+      o.y = n.y;
+      o.z = n.z;
+    }
+    race.introT = race._nowIntroT;
+  },
+};
 
 const Hud = {
   panel(ctx, x, y, w, h, r = 16) {
@@ -34,6 +139,8 @@ class RaceView {
     this.opts = opts;
     this.world = new World3D(race.track);
     this.fx = new RaceFX(this.world, race);
+    // render() refreshes the scene's matrices once per frame, not once per split-screen view
+    this.world.scene.matrixWorldAutoUpdate = false;
     this.views = humans.map((h) => Object.assign(this.makeCam(h.idx, h.slot), { touch: !!h.touch }));
     if (!this.views.length || opts.spectator) this.spectator = this.makeCam(0, -1);
     else if (this.views.length === 3) this.spectator = this.makeCam(0, -1);
@@ -388,19 +495,79 @@ class RaceView {
   }
 
   // ---------- drawing ----------
+  // Real-time sun shadows (Edit Panel: Real-time shadows, unless the frame-rate governor took
+  // them away): soft PCF, one map re-aimed per view. Returns whether they are on.
+  useShadows(renderer) {
+    const sky = this.world.sky3d;
+    const shadows = Quality.shadows() && !!(sky && sky.setShadows);
+    const sm = renderer.shadowMap;
+    if (sm.enabled !== shadows) sm.enabled = shadows;
+    if (sm.type !== THREE.PCFSoftShadowMap) sm.type = THREE.PCFSoftShadowMap;
+    if (sky && sky.setShadows) sky.setShadows(shadows, this.views.length);
+    return shadows;
+  }
+
+  // Before the race is shown: compile every shader and upload every mesh and texture of the
+  // course, the karts, the hazards and the effects. Otherwise each one is compiled or uploaded
+  // the first time it comes into view, mid-race, and every time that is a stall of a frame or
+  // more (the kind that makes you miss a corner). Everything, hidden or out of sight, is drawn
+  // once into a single pixel, and only one triangle of each mesh: enough for the graphics card to
+  // get the whole mesh and its shader, without drawing the whole course at once.
+  warm(renderer) {
+    const world = this.world, scene = world.scene, sky = world.sky3d;
+    const shadows = this.useShadows(renderer);
+    if (sky && sky.applyShade) sky.applyShade();
+    const k = this.race.karts[0];
+    const cam = new THREE.PerspectiveCamera(70, 1, 0.3, 6000);
+    cam.layers.enableAll();
+    cam.position.set(k.x, k.y + 40, k.z);
+    cam.lookAt(k.x + 1, k.y, k.z);
+    const hidden = [], culled = [], ranges = new Map();
+    scene.traverse((o) => {
+      if (o.isLight) return;
+      if (!o.visible) {
+        hidden.push(o);
+        o.visible = true;
+      }
+      if (o.frustumCulled) {
+        culled.push(o);
+        o.frustumCulled = false;
+      }
+      const g = o.geometry;
+      if (g && g.drawRange && !ranges.has(g)) {
+        ranges.set(g, { start: g.drawRange.start, count: g.drawRange.count });
+        g.setDrawRange(0, 3);
+      }
+    });
+    const size = renderer.getSize(new THREE.Vector2());
+    try {
+      scene.updateMatrixWorld();
+      world.follow(cam);
+      if (shadows) sky.shadowFollow(k.x, k.y, k.z);
+      // (compile first: where the browser can, the shaders then build side by side)
+      renderer.compile(scene, cam);
+      renderer.setScissorTest(true);
+      renderer.setViewport(0, 0, 1, 1);
+      renderer.setScissor(0, 0, 1, 1);
+      renderer.render(scene, cam);
+    } finally {
+      for (const o of hidden) o.visible = false;
+      for (const o of culled) o.frustumCulled = true;
+      for (const [g, r] of ranges) g.setDrawRange(r.start, r.count);
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, size.x, size.y);
+    }
+  }
+
   render(renderer) {
     const size = renderer.getSize(new THREE.Vector2());
     const W = size.x, H = size.y;
     this.layout(W, H);
     const n = this.views.length;
-    // real-time sun shadows (Edit Panel: Real-time shadows): soft PCF, one map re-aimed per view
     const sky = this.world.sky3d;
-    const shadows = !!CFG.shadows && !!(sky && sky.setShadows);
-    const sm = renderer.shadowMap;
-    if (sm.enabled !== shadows) sm.enabled = shadows;
-    if (sm.type !== THREE.PCFSoftShadowMap) sm.type = THREE.PCFSoftShadowMap;
-    if (sky && sky.setShadows) sky.setShadows(shadows, n);
+    const shadows = this.useShadows(renderer);
     if (sky && sky.applyShade) sky.applyShade();
+    this.world.scene.updateMatrixWorld();
     // draw distances: scenery by the Edit Panel's draw distance (a little less with 3-4 views),
     // the far plane past the haze and the distant backdrops
     const fog = this.world.scene.fog;

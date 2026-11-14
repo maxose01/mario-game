@@ -1,12 +1,132 @@
 'use strict';
 // The big-screen app: boots the renderer, runs the fixed-timestep loop, moves between the
 // title (an attract-mode race), lobby, garage, race and results, routes race events to the
-// speakers and the phones, and keeps the resolution comfortable on slow TVs.
+// speakers and the phones, and keeps the frame rate up on slow screens (Perf, below).
+// The race moves in fixed steps and is drawn in between them (Smooth, in view.js), so the
+// picture stays even at any screen rate.
 // On a point-to-point run the music follows the sections (whichever human is furthest along
 // picks the song), and a racer alone on the course without bots gets a staff ghost to chase.
 
 // The staff ghost's kart: the fastest stock build (course staff times are set with it).
 const STAFF_KART = { character: 'mudlet', body: 'classic', wheels: 'standard', paint: 'gold' };
+
+// The frame-rate governor (Edit Panel: "Auto-lower resolution when slow"). A frame that misses
+// the screen's refresh is a stutter, and a stuttering picture is what makes you oversteer. So it
+// watches how much of each second went into slow frames and, when that is a lot, takes quality
+// away step by step: the 3D resolution down to 72%, then the real-time shadows, then the
+// resolution on down to 50%. It only ever gives quality back while nobody is steering (the
+// title screen's attract race, a race's intro and countdown), because trying a step up costs a
+// second of stutter if the screen can't take it. What a screen settled on is remembered, so the
+// next race (and the next visit) starts there instead of finding it out again.
+// If everything has been taken away and the frames are no quicker for it, the limit isn't the
+// graphics card (a TV fed 30 pictures a second, say): it then gives all of it back and leaves
+// the picture alone.
+const PERF_KEY = 'claykart.perf.v1';
+const PERF_STEP = 0.85, PERF_MIN = 0.5, PERF_SHADOWS_AT = 0.73;
+// A frame longer than this missed its refresh (50 Hz screens take 20 ms per frame, 60 Hz 16.7).
+const PERF_SLOW_DT = 0.0215;
+// The 3D view is never drawn with more pixels than this (2560 x 1440) times the Edit Panel's
+// render resolution squared: on a 4K or retina screen the clay looks the same and the graphics
+// card has less than half the work. The HUD keeps the screen's full resolution.
+const PERF_PIXELS = 2560 * 1440;
+const Perf = {
+  scale: 1,
+  t: 0, // the window being measured: seconds, and how many of them went into slow frames
+  slowT: 0,
+  n: 0, // frames in the window
+  calm: 0, // seconds without stutter since the last change
+  hold: 0, // seconds to look away after a change (the change itself costs a frame or two)
+  triedShadows: false, // shadows get one try at coming back per visit
+  from: null, // where a run of lowering started: { scale, noShadows, dt (the frame time then) }
+  capped: 0, // the frame time lowering couldn't improve (0 = not found to be capped)
+  init() {
+    const s = Store.get(PERF_KEY, null);
+    if (!s || !CFG.autoRes) return;
+    this.scale = U.clamp(Number(s.scale) || 1, PERF_MIN, 1);
+    Quality.noShadows = !!s.noShadows;
+  },
+  save() {
+    Store.set(PERF_KEY, { scale: this.scale, noShadows: Quality.noShadows });
+  },
+  // Is nobody steering right now? (The showroom screens are light, so they say nothing about
+  // what a race can take.)
+  free() {
+    if (App.screen === 'race') return !!App.race && (App.race.state === 'intro' || App.race.state === 'countdown') && !App.paused;
+    return App.screen === 'title' && !!App.demo;
+  },
+  // rawDt: the real time since the last frame
+  frame(rawDt) {
+    if (!CFG.autoRes) {
+      if (this.scale !== 1 || Quality.noShadows) {
+        this.scale = 1;
+        Quality.noShadows = false;
+        App.resize(true);
+      }
+      return;
+    }
+    // a hidden tab, or a stall that isn't the renderer's speed (a course being built): start over
+    if (document.visibilityState !== 'visible' || rawDt > 0.5) {
+      this.t = this.slowT = this.n = 0;
+      return;
+    }
+    if (this.hold > 0) {
+      this.hold -= rawDt;
+      return;
+    }
+    this.t += rawDt;
+    this.n++;
+    if (rawDt > PERF_SLOW_DT) this.slowT += rawDt;
+    if (this.t < 1) return;
+    const slow = this.slowT / this.t, dt = this.t / this.n;
+    this.t = this.slowT = this.n = 0;
+    if (slow > 0.3) {
+      this.calm = 0;
+      // (found to be capped: only frames that got a good deal slower still are ours to fix)
+      if (this.capped && dt < this.capped * 1.4) return;
+      this.capped = 0;
+      this.lower(dt);
+    } else {
+      this.from = null;
+      if (slow < 0.04) {
+        this.calm += 1;
+        if (this.calm >= 4 && this.free()) this.raise();
+      } else this.calm = 0;
+    }
+  },
+  // dt: the average frame time of the slow second that asked for this
+  lower(dt) {
+    if (!this.from) this.from = { scale: this.scale, noShadows: Quality.noShadows, dt };
+    if (this.scale <= PERF_SHADOWS_AT && Quality.shadows()) Quality.noShadows = true;
+    else if (this.scale > PERF_MIN) this.scale = Math.max(PERF_MIN, this.scale * PERF_STEP);
+    else {
+      // nothing left to take away. If the frames are no quicker than when this started, it was
+      // never the graphics card: give everything back and leave the picture alone.
+      if (dt > this.from.dt * 0.85) {
+        this.scale = this.from.scale;
+        Quality.noShadows = this.from.noShadows;
+        this.capped = dt;
+        this.from = null;
+        this.changed();
+      }
+      return;
+    }
+    this.changed();
+  },
+  raise() {
+    if (this.scale < 1) this.scale = Math.min(1, this.scale / PERF_STEP + 0.001);
+    else if (Quality.noShadows && !this.triedShadows && this.calm >= 10) {
+      Quality.noShadows = false;
+      this.triedShadows = true;
+    } else return;
+    this.changed();
+  },
+  changed() {
+    this.calm = 0;
+    this.hold = 0.6;
+    App.resize(true);
+    this.save();
+  },
+};
 
 const App = {
   screen: null,
@@ -21,7 +141,7 @@ const App = {
   fps: 0,
   pxW: 0,
   pxH: 0,
-  autoScale: 1,
+  alpha: 1, // how far the frame being drawn is between the last two simulation steps
   lastResults: null,
 
   boot() {
@@ -42,6 +162,10 @@ const App = {
     }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setClearColor('#2b1838');
+    // (asking the graphics driver for every shader's error log makes it finish each one on the
+    // spot, one at a time; without that it can build them side by side)
+    this.renderer.debug.checkShaderErrors = false;
+    Perf.init();
     window.clayKart = this; // handy from the console
     Input.init();
     Input.onUiKey = (code) => this.uiKey(code);
@@ -61,37 +185,27 @@ const App = {
     } catch (e) {
       /* storage unavailable */
     }
-    let last = performance.now(), acc = 0, frames = 0, fpsT = last, slowT = 0, fastT = 0;
+    let last = performance.now(), acc = 0, frames = 0, fpsT = last;
     const loop = (now) => {
       requestAnimationFrame(loop);
-      let dt = (now - last) / 1000;
+      // (the first frame's clock can be older than the end of a long start-up: never go backwards,
+      // or the race would stand still until the time was made up)
+      let dt = Math.max(0, (now - last) / 1000);
       last = now;
       Monitor.frame(dt);
+      Perf.frame(dt);
       if (dt > 0.1) dt = 0.1;
       Clay.setTime(now / 1000);
+      // (a frame that threw left the karts where they were drawn: put the real state back first)
+      Smooth.restore();
       acc = this.tick(dt, acc);
       this.draw(dt);
+      Smooth.restore();
       frames++;
       if (now - fpsT >= 1000) {
         this.fps = Math.round((frames * 1000) / (now - fpsT));
         frames = 0;
         fpsT = now;
-      }
-      // dynamic resolution for slow screens
-      if (CFG.autoRes && document.visibilityState === 'visible') {
-        if (dt > 0.024) slowT += dt;
-        else slowT = Math.max(0, slowT - dt * 0.5);
-        if (dt < 0.0135) fastT += dt;
-        else fastT = 0;
-        if (slowT > 2 && this.autoScale > 0.5) {
-          this.autoScale = Math.max(0.5, this.autoScale * 0.85);
-          slowT = 0;
-          this.resize(true);
-        } else if (fastT > 5 && this.autoScale < 1) {
-          this.autoScale = Math.min(1, this.autoScale * 1.1);
-          fastT = 0;
-          this.resize(true);
-        }
       }
     };
     requestAnimationFrame(loop);
@@ -237,9 +351,11 @@ const App = {
     this.demo = new Race({ track, laps: 99, cc: 150, racers, demo: true, items: true });
     this.demo.state = 'race';
     this.demoView = new RaceView(this.demo, [], { spectator: true });
+    this.demoView.warm(this.renderer);
   },
   stopDemo() {
     if (!this.demo) return;
+    Smooth.restore();
     this.demoView.dispose();
     this.demo = this.demoView = null;
   },
@@ -305,6 +421,9 @@ const App = {
     this.race = new Race({ track: s.track, laps: s.laps, cc: s.cc, racers, items: s.items, intro: def.planeDrop ? 4.6 : 2.6 });
     Monitor.raceStart(this.race, humans);
     this.view = new RaceView(this.race, humans.map((p) => ({ slot: p.slot, idx: p.kartIdx, touch: p.src === 'touch' })));
+    // every shader compiled and every mesh uploaded now, not the first time it comes into view
+    this.view.warm(this.renderer);
+    this.alpha = 1;
     this.raceDoneT = 0;
     this.paused = false;
     this.screen = 'race';
@@ -326,6 +445,7 @@ const App = {
 
   // why: 'quit' or 'restart' when a race ends before its results (for the health log)
   endRace(why = 'quit') {
+    Smooth.restore();
     if (this.race && Monitor.race) Monitor.raceEnd(this.race, why);
     if (this.view) this.view.dispose();
     this.view = null;
@@ -390,19 +510,24 @@ const App = {
         while (acc >= STEP && n < 5) {
           Party.readControls();
           this.applyControls();
+          Smooth.save(this.race);
           this.race.update(STEP);
           for (const e of this.race.drainEvents()) events.push(e);
           acc -= STEP;
           n++;
         }
         if (n >= 5) acc = 0;
+        this.alpha = acc / STEP;
       }
       this.raceEvents(events);
-      this.view.update(frozen ? 0 : dt * CFG.timeScale, events);
       Party.sendRaceHud(this.race, dt);
       Party.sendHaptics(this.race, dt, events, frozen);
       Party.ageInputs(dt);
       Monitor.watch(this.race, dt, frozen);
+      // from here to the end of the frame the karts are where they are between the last two
+      // steps (the loop puts the real state back once the frame is drawn)
+      Smooth.apply(this.race, this.alpha);
+      this.view.update(frozen ? 0 : dt * CFG.timeScale, events);
       this.engineSounds(frozen, dt);
       if (this.race.state === 'done') {
         this.raceDoneT += dt;
@@ -413,14 +538,19 @@ const App = {
         acc += dt;
         let n = 0;
         while (acc >= STEP && n < 3) {
+          Smooth.save(this.demo);
           this.demo.update(STEP);
           acc -= STEP;
           n++;
         }
         if (n >= 3) acc = 0;
+        this.alpha = acc / STEP;
       }
-      this.demoView.update(dt, this.demo.drainEvents());
       if (!frozen) this.watchDemo(dt);
+      if (this.demo) {
+        Smooth.apply(this.demo, this.alpha);
+        this.demoView.update(dt, this.demo.drainEvents());
+      }
     } else if (this.showroom) {
       this.showroom.update(dt);
       acc = 0;
@@ -888,7 +1018,10 @@ const App = {
     f.style.height = h + 'px';
     f.style.setProperty('--fw', w + 'px');
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const pr = U.clamp(dpr * CFG.renderScale * this.autoScale, 0.3, 3);
+    // the 3D view: the screen's pixels, but no more than the pixel budget, times the Edit
+    // Panel's render resolution and whatever the frame-rate governor has settled on
+    const budget = Math.min(dpr, Math.sqrt(PERF_PIXELS / Math.max(1, w * h)));
+    const pr = U.clamp(budget * CFG.renderScale * (CFG.autoRes ? Perf.scale : 1), 0.3, 3);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.gl.style.width = this.hud.style.width = w + 'px';
@@ -1000,9 +1133,11 @@ const App = {
     });
     pad.addEventListener('pointermove', (e) => {
       if (e.pointerId !== id) return;
-      const w = pad.clientWidth * 0.32;
-      Input.touch.steer = U.clamp((e.clientX - x0) / w, -1, 1);
-      knob.style.transform = `translateX(${Input.touch.steer * 40}%)`;
+      // (the knob follows the finger; the kart gets it through the same gentle curve as a phone's wheel)
+      const w = Math.max(90, pad.clientWidth * 0.32);
+      const pos = U.clamp((e.clientX - x0) / w, -1, 1);
+      Input.touch.steer = U.steerCurve(pos, 0.4);
+      knob.style.transform = `translateX(${pos * 40}%)`;
     });
     const end = (e) => {
       if (e.pointerId !== id) return;

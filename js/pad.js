@@ -2,6 +2,17 @@
 // The phone controller. Join a room, build and buy your kart, tap Ready, then race with
 // drag (or tilt, or arrow-button) steering, a hold-to-drift button and an item button.
 // It talks to the big screen through net.js; the big screen runs the actual race.
+// Steering is sent the moment the finger moves (not on a timer), and shaped by the chosen
+// steering feel so that a small movement is a small correction.
+
+// Steering feel (controller settings). throw: how far the finger drags to full lock, in CSS
+// pixels; tilt: degrees of tilt to full lock; expo: how gently the first part of the travel
+// steers (see U.steerCurve). Direct is the wheel as it used to be: short and straight through.
+const STEER_FEEL = {
+  soft: { throw: 150, tilt: 36, expo: 0.6 },
+  normal: { throw: 120, tilt: 30, expo: 0.4 },
+  direct: { throw: 90, tilt: 26, expo: 0 },
+};
 
 const P = {
   link: null,
@@ -24,7 +35,7 @@ const P = {
   held: { left: false, right: false, drift: false, brake: false, gas: false },
   itemCount: 0,
   back: false,
-  opts: { steer: 'drag', autoGas: true, haptics: 'full' },
+  opts: { steer: 'drag', feel: 'normal', autoGas: true, haptics: 'full' },
 };
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
@@ -50,6 +61,7 @@ function boot() {
     if (!opts.haptics) P.opts.haptics = P.opts.buzz ? 'full' : 'off';
     delete P.opts.buzz;
   }
+  if (!STEER_FEEL[P.opts.feel]) P.opts.feel = 'normal';
   Buzz.init(P.opts.haptics);
   const saved = Store.get('claykart.pad.profile', {});
   P.name = saved.name || '';
@@ -131,6 +143,10 @@ function join() {
     },
     onHost: (present) => {
       if (present) P.resync = true;
+      // (while the party server says the big screen is away, its silence is no reason to rebuild
+      // the link: the server tells us when it is back)
+      P.hostGone = !present;
+      P.lastPong = performance.now();
       overlay(present ? null : 'The big screen went away. Waiting for it to come back…');
     },
   }, online);
@@ -180,12 +196,15 @@ function onMessage(m) {
       renderLeadGate();
       break;
     case 'loading':
-      // the big screen is building a course (which can hold it up for a few seconds)
-      P.goAt = performance.now();
+      // the big screen is building a course and readying its graphics, which holds it up for a
+      // few seconds (longer on a slow screen): it says 'go' when it is done
+      P.goAt = P.loadingAt = performance.now();
       break;
     case 'go':
       P.haveResults = false;
-      P.goAt = performance.now();
+      // (the big screen is back from building the course: its answers to our pings count from now)
+      P.loadingAt = 0;
+      P.goAt = P.lastPong = performance.now();
       $('hLap').textContent = m.secs ? `${m.lapMode ? 'Lap' : 'Section'} 1/${m.secs}` : `Lap 1/${P.settings ? P.settings.laps : 3}`;
       show('race');
       $('sheet').hidden = true;
@@ -427,21 +446,31 @@ function buildRace() {
     x0 = e.clientX;
     steer.setPointerCapture(pid);
   });
-  steer.addEventListener('pointermove', (e) => {
+  const move = (e) => {
     if (e.pointerId !== pid) return;
-    const w = Math.max(80, steer.clientWidth * 0.28);
+    // the drag to full lock (by the steering feel), or what there is room for when the finger
+    // went down close to the edge of the screen
+    const feel = STEER_FEEL[P.opts.feel] || STEER_FEEL.normal;
+    const dx = e.clientX - x0;
+    const w = dx < 0 ? Math.max(60, Math.min(feel.throw, x0 - 6)) : feel.throw;
     const was = P.dragSteer;
-    P.dragSteer = U.clamp((e.clientX - x0) / w, -1, 1);
+    P.dragSteer = U.clamp(dx / w, -1, 1);
     // the wheel clicks through the centre and knocks at full lock
     if (Math.abs(P.dragSteer) >= 1 && Math.abs(was) < 1) Buzz.click(12);
     else if ((was < 0 && P.dragSteer >= 0) || (was > 0 && P.dragSteer <= 0)) Buzz.click(5);
     // recentre the anchor when dragging past full lock, so reversing is instant
-    if (Math.abs(e.clientX - x0) > w) x0 = e.clientX - Math.sign(e.clientX - x0) * w;
-  });
+    if (Math.abs(dx) > w) x0 = e.clientX - Math.sign(dx) * w;
+    // tell the big screen now, not on the next timer tick
+    if (P.dragSteer !== was) sendInput();
+  };
+  steer.addEventListener('pointermove', move);
+  // (where the browser offers it, the finger's position as it comes in, ahead of the next frame)
+  if ('onpointerrawupdate' in steer) steer.addEventListener('pointerrawupdate', move);
   const end = (e) => {
     if (e.pointerId !== pid) return;
     pid = null;
     P.dragSteer = 0;
+    sendInput(true);
   };
   steer.addEventListener('pointerup', end);
   steer.addEventListener('pointercancel', end);
@@ -463,11 +492,11 @@ function buildRace() {
         // Y: use the item, thrown backwards
         P.back = true;
         P.itemCount++;
-        sendInput();
+        sendInput(true);
         return;
       }
       P.held[act] = true;
-      sendInput();
+      sendInput(true);
     });
     b.addEventListener('pointermove', (e) => {
       if (act === 'item' && b.classList.contains('down')) P.back = e.clientY - y0 > 40;
@@ -477,17 +506,17 @@ function buildRace() {
       b.classList.remove('down');
       if (act === 'item') {
         P.itemCount++;
-        sendInput();
+        sendInput(true);
         P.back = false;
         return;
       }
       if (act === 'back') {
         P.back = false;
-        sendInput();
+        sendInput(true);
         return;
       }
       P.held[act] = false;
-      sendInput();
+      sendInput(true);
     };
     b.addEventListener('pointerup', up);
     b.addEventListener('pointercancel', up);
@@ -513,6 +542,7 @@ function buildRace() {
     }
   };
   seg('optSteer', [['Drag', 'drag'], ['Tilt', 'tilt'], ['Buttons', 'buttons']], 'steer');
+  seg('optFeel', [['Soft', 'soft'], ['Normal', 'normal'], ['Direct', 'direct']], 'feel');
   seg('optGas', [['On', true], ['Off', false]], 'autoGas');
   seg('optBuzz', [['Off', 'off'], ['Light', 'light'], ['Strong', 'full']], 'haptics');
   $('menuBtn').addEventListener('click', () => {
@@ -555,6 +585,7 @@ function buildRace() {
     $('sheet').hidden = true;
   });
   applyOpts();
+  // (steering and buttons are sent as they change; this is the keep-alive behind them)
   setInterval(() => {
     if (P.phase === 'race') sendInput();
   }, 50);
@@ -580,7 +611,7 @@ function setPaused(on, by) {
 // race after 4 s of silence, otherwise after 10 s. Pings go out every second in a race, with a
 // few words about what the controller is doing for the big screen's health log.
 P.lastPong = P.visibleAt = performance.now();
-P.goAt = P.touchAt = P.joinAt = 0;
+P.goAt = P.loadingAt = P.touchAt = P.joinAt = 0;
 P.relinks = 0; // reconnects in a row without an answer in between
 let pingTick = 0;
 function watchLink() {
@@ -601,11 +632,13 @@ function watchLink() {
   }
   const racing = P.phase === 'race';
   if (racing || ++pingTick % 3 === 0) send({ t: 'ping', c: now, rtt: Math.round(P.ping || 0), st: racing ? padState(now) : undefined });
+  if (P.hostGone) P.lastPong = now;
   const quiet = now - P.lastPong;
-  // the big screen can stall for a few seconds while it builds and warms up a course, so it gets
-  // 10 s after saying so and after the start; and each reconnect that brings no answer waits
-  // twice as long as the last
-  const limit = (racing && now - P.goAt > 10000 ? 4000 : 10000) * Math.min(4, 2 ** P.relinks);
+  // the big screen stalls while it builds a course and readies its graphics: it gets 30 s from
+  // saying so until it says 'go', and 10 s after the start; and each reconnect that brings no
+  // answer waits twice as long as the last
+  const loading = P.loadingAt && now - P.loadingAt < 30000;
+  const limit = (loading ? 30000 : racing && now - P.goAt > 10000 ? 4000 : 10000) * Math.min(4, 2 ** P.relinks);
   // (a phone that was asleep or in the background gets a moment before it is judged)
   if (quiet > limit && awake) {
     const data = { phase: P.phase, rtt: Math.round(P.ping || 0), mode: P.link.mode, relinks: P.relinks, pad: racing ? padState(now) : undefined };
@@ -682,10 +715,13 @@ function applyOpts() {
   $('wheel').hidden = o.steer === 'buttons';
   $('steerHint').textContent = o.steer === 'tilt' ? 'Tilt your phone like a steering wheel' : o.steer === 'drag' ? 'Drag left and right to steer' : '';
   $('steerNote').textContent = o.steer === 'tilt' ? 'Hold the phone sideways and tilt it like a steering wheel.' : o.steer === 'drag' ? 'Drag the wheel on the left half left and right.' : 'Two arrow buttons on the left half.';
+  // how the wheel answers: gentle around the middle, or straight through
+  for (const b of $('optFeel').children) b.disabled = o.steer === 'buttons';
+  $('feelNote').textContent = o.steer === 'buttons' ? 'Arrow buttons always steer full lock.' : { soft: 'Soft: a long, gentle wheel. Small movements are small corrections.', normal: "Normal: gentle around the middle, full lock a thumb's width away.", direct: 'Direct: a short wheel that answers straight away.' }[o.feel];
   // Y throws your item backwards, or is the gas pedal when auto-gas is off
   $('v-race').querySelector('.b-gas').hidden = o.autoGas;
   $('v-race').querySelector('.b-back').hidden = !o.autoGas;
-  for (const [id, key] of [['optSteer', 'steer'], ['optGas', 'autoGas'], ['optBuzz', 'haptics']]) {
+  for (const [id, key] of [['optSteer', 'steer'], ['optFeel', 'feel'], ['optGas', 'autoGas'], ['optBuzz', 'haptics']]) {
     for (const b of $(id).children) b.classList.toggle('on', b.dataset.v === String(o[key]));
   }
   const sup = Buzz.support;
@@ -708,7 +744,11 @@ async function enableTilt() {
       let v = angle === 90 ? e.beta : angle === -90 || angle === 270 ? -e.beta : e.gamma;
       if (v === null || v === undefined) return;
       P.tiltOk = true;
-      P.tiltSteer = U.clamp(v / 28, -1, 1);
+      // eased a little: the raw sensor trembles, and every tremble would be a steering input
+      const feel = STEER_FEEL[P.opts.feel] || STEER_FEEL.normal;
+      const was = P.tiltSteer;
+      P.tiltSteer += (U.clamp(v / feel.tilt, -1, 1) - P.tiltSteer) * 0.4;
+      if (P.opts.steer === 'tilt' && Math.abs(P.tiltSteer - was) > 0.002) sendInput();
     });
     P.tiltOk = true;
     P.opts.steer = 'tilt';
@@ -719,36 +759,48 @@ async function enableTilt() {
   applyOpts();
 }
 
-function currentSteer() {
+// Where the wheel is (-1..1): the finger's drag or the phone's tilt as it is, before the feel.
+function wheelPos() {
   const o = P.opts;
   if (o.steer === 'buttons') return (P.held.right ? 1 : 0) - (P.held.left ? 1 : 0);
-  if (o.steer === 'tilt') return Math.abs(P.tiltSteer) < 0.06 ? 0 : P.tiltSteer;
+  if (o.steer === 'tilt') return U.deadzone(P.tiltSteer, 0.06);
   return P.dragSteer;
 }
+// What the kart is asked to steer: the wheel's position through the steering feel's curve, so
+// the first part of the travel is a gentle correction and full lock is still full lock.
+function currentSteer() {
+  if (P.opts.steer === 'buttons') return wheelPos();
+  return U.steerCurve(wheelPos(), (STEER_FEEL[P.opts.feel] || STEER_FEEL.normal).expo);
+}
 
-let lastSent = '';
-function sendInput() {
-  const s = Math.round(currentSteer() * 100) / 100;
+// The controls as they are now, to the big screen. Steering goes out as the finger moves, at
+// most once every 8 ms (anything in between catches the next animation frame); a button press
+// goes out at once (now = true). Unchanged controls are only repeated every 250 ms, so a lost
+// packet heals quickly and the big screen knows this phone is still there.
+let lastSent = '', sentAt = 0;
+function sendInput(now) {
+  const t = performance.now();
+  if (!now && t - sentAt < 8) return;
+  const s = Math.round(currentSteer() * 200) / 200;
   const brake = P.held.brake;
   const msg = { t: 'in', s, g: P.opts.autoGas ? !brake : P.held.gas, b: brake, d: P.held.drift, i: P.itemCount, k: P.back, a: P.opts.autoGas };
   const key = JSON.stringify(msg);
-  // resend at least every 250 ms so a dropped packet heals quickly
-  const now = performance.now();
-  if (key === lastSent && now - (sendInput.t || 0) < 250) return;
+  if (key === lastSent && t - sentAt < 250) return;
   lastSent = key;
-  sendInput.t = now;
+  sentAt = t;
   send(msg);
 }
 
 function animateWheel() {
   requestAnimationFrame(animateWheel);
   if (P.phase !== 'race') return;
-  const s = currentSteer();
-  $('wheel').style.transform = `rotate(${s * 90}deg)`;
-  if (Math.abs(s - (animateWheel.last || 0)) > 0.04) {
-    animateWheel.last = s;
-    sendInput();
+  // the wheel on the phone follows the finger itself
+  const w = wheelPos();
+  if (w !== animateWheel.last) {
+    animateWheel.last = w;
+    $('wheel').style.transform = `rotate(${w * 90}deg)`;
   }
+  sendInput();
 }
 
 function renderHud(m) {

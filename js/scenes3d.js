@@ -171,7 +171,7 @@ class Showroom {
 
   render(renderer) {
     const size = renderer.getSize(new THREE.Vector2());
-    const shadows = !!CFG.shadows;
+    const shadows = Quality.shadows();
     if (renderer.shadowMap.enabled !== shadows) renderer.shadowMap.enabled = shadows;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.key.castShadow = shadows;

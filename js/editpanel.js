@@ -360,6 +360,10 @@ const EditPanel = {
     this.skipLabel();
     const lines = [];
     lines.push(['FPS', `${App.fps}  (${App.pxW}×${App.pxH} px)`]);
+    // what the frame-rate governor has settled on, and how long each phone's link takes there and back
+    if (CFG.autoRes) lines.push(['Auto quality', Perf.capped ? 'full (the screen sets the pace)' : `resolution ${Math.round(Perf.scale * 100)}%, shadows ${Quality.shadows() ? 'on' : CFG.shadows ? 'off (too slow)' : 'off'}`]);
+    const links = Party.list().filter((p) => p.kind === 'phone').map((p) => `P${p.slot + 1} ${p.connected ? (p.rtt ? p.rtt + ' ms' : '…') : 'away'}`);
+    if (links.length) lines.push(['Phone links', links.join(' · ') + ' (there and back)']);
     lines.push(['Screen', App.screen + (App.paused ? ' (paused)' : '')]);
     lines.push(['Party', Party.link ? `${Party.link.mode || '…'} room ${Party.code || '…'}, ${Party.list().length} racer(s)` : `${Party.list().length} local racer(s)`]);
     const r = App.race;
