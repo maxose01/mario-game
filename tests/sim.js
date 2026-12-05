@@ -1067,6 +1067,293 @@ function run(race, secs, fn) {
   check('fablefair: the road never comes within 40 units of itself', closest >= 40, `closest ${closest.toFixed(1)} units, s ${at1.toFixed(0)} against s ${at2.toFixed(0)}`);
 }
 
+// ---------------------------------------------------------------------------
+// Big Blue Dive: loops, the sea (floaty water, the swell, rolling waves, bubbles) and its creatures.
+{
+  const B = getTrack('bluedive'), at = B.def.names, main = B.main;
+  const S = (name, t = 0) => B.segS(at[name], t);
+  const solo = (setup) => {
+    const race = soloRace('bluedive', setup);
+    race.state = 'race';
+    return race;
+  };
+  // the bots of the course's race (raced above): everyone drives both loops
+  const mr = mountRaces.bluedive;
+  if (mr) check('bluedive: every bot drives round both loops', (mr.counts.loop || 0) === 16 && (mr.counts.loopout || 0) === 16, `${mr.counts.loop || 0} loops entered, ${mr.counts.loopout || 0} left`);
+  if (mr) check('bluedive: the Leviathan wakes for the chase', (mr.counts.serpent || 0) >= 1, `${mr.counts.serpent || 0} wake-ups, ${mr.counts.chomp || 0} bites`);
+  check('bluedive: four sections, each a world of its own', B.sections.length === 4 && new Set(B.sections.map((s) => s.theme)).size === 4 && new Set(B.sections.map((s) => s.music)).size === 4, B.sections.map((s) => `${s.name} @${s.s.toFixed(0)}`).join(', '));
+
+  // Loops: a kart at race speed goes round upside down and comes out on the road beyond, the race
+  // counting its progress all the way
+  B.loops.forEach((lp) => {
+    const race = solo();
+    const k = placeOn(race, lp.s0 - 30, 0, 24);
+    const baseY = lp.base[1];
+    let entered = false, out = false, topY = -Infinity, minUp = 1, back = 0, prevS = k.totalS, tops = 0, wasUp = false, wallHit = 0;
+    let after = false;
+    const ev = run(race, 14, () => {
+      k.ctl.gas = true;
+      k.ctl.steer = 0;
+      if (!after && !k.loop && k.loc && k.loc.path === main && k.loc.s > lp.s1 + 10 && k.loc.s < lp.s1 + 30) after = Math.abs(k.loc.d) < k.loc.hw && !k.falling && k.onGround;
+      if (k.loop) {
+        entered = true;
+        topY = Math.max(topY, k.y - baseY);
+        minUp = Math.min(minUp, k.loopU[1]);
+        const up = k.loopU[1] < -0.5;
+        if (up && !wasUp) tops++;
+        wasUp = up;
+      }
+      back = Math.min(back, k.totalS - prevS);
+      prevS = k.totalS;
+    });
+    out = ev.some((e) => e.type === 'loopout');
+    check(`bluedive: loop ${lp.id + 1} (${lp.turns === 2 ? 'the double loop' : 'the coral arch'}): driven round upside down and out onto the road beyond`,
+      entered && out && after && topY > 2 * lp.r - 1.5 && minUp < -0.95 && tops === lp.turns && back > -0.5 && !ev.some((e) => e.type === 'fall'),
+      `top ${topY.toFixed(1)} up, upside down ${tops}x (normal y ${minUp.toFixed(2)}), back on the road beyond: ${after}, progress step ${back.toFixed(2)}`);
+    // crawling in with the gas off: the loop still carries it round (nobody hangs upside down)
+    const r2 = solo();
+    const k2 = placeOn(r2, lp.s0 - 1, 0, 8);
+    let minV = Infinity;
+    const ev2 = run(r2, 20, () => {
+      k2.ctl.gas = false;
+      k2.ctl.steer = 0.6; // and steering into the wall
+      if (k2.loop) minV = Math.min(minV, k2.vf);
+    });
+    check(`bluedive: loop ${lp.id + 1}: a kart crawling in with the gas off still gets round, against the wall and all`, ev2.some((e) => e.type === 'loopout') && !ev2.some((e) => e.type === 'fall') && minV >= k2.baseSpeed() * 0.5 - 0.01,
+      `slowest ${minV.toFixed(1)} (half top speed ${(k2.baseSpeed() * 0.5).toFixed(1)}), ${ev2.filter((e) => e.type === 'wall').length} wall hits`);
+  });
+
+  // Under water everything floats: a hop hangs about twice as long in the reef as on the beach
+  const hopTime = (s) => {
+    const race = solo();
+    const k = placeOn(race, s, 0, 0);
+    run(race, 0.5);
+    let air = 0, pressed = false;
+    run(race, 2, () => {
+      k.ctl.drift = !pressed;
+      pressed = true;
+      if (!k.onGround) air += 1 / 60;
+    });
+    return air;
+  };
+  const beachHop = hopTime(S('start', 0.6)), reefHop = hopTime(S('reefLanding', 0.5));
+  check('bluedive: under water a hop floats about twice as long', reefHop > beachHop * 1.7 && reefHop < beachHop * 2.6, `${beachHop.toFixed(2)} s on the beach, ${reefHop.toFixed(2)} s in the reef`);
+
+  // The swell lifts and lowers the ocean road as it rolls by
+  {
+    const loc = B.locate(main.point(S('splash', 0.5), 0).x, main.point(S('splash', 0.5), 0).z, 0, main, {});
+    let lo = Infinity, hi = -Infinity;
+    for (let t = 0; t < 8; t += 0.1) {
+      B.time = t;
+      const g = B.groundY(loc);
+      lo = Math.min(lo, g);
+      hi = Math.max(hi, g);
+    }
+    B.time = 0;
+    check('bluedive: the swell lifts and lowers the ocean road', hi - lo > 1.1 && hi - lo < 2, `rises and falls ${(hi - lo).toFixed(2)} units`);
+  }
+
+  // Rolling waves throw a fast kart into the air; a hop as it leaves a crest is a trick (a boost)
+  {
+    const race = solo();
+    const k = placeOn(race, S('waveRun', 0.02), 0, 25);
+    let tricks = 0, launches = 0, hopNext = false;
+    const ev = run(race, 4.5, () => {
+      k.ctl.gas = true;
+      k.ctl.steer = 0;
+      k.ctl.drift = hopNext;
+      hopNext = false;
+    });
+    launches = ev.filter((e) => e.type === 'launch').length;
+    const r2 = solo();
+    const k2 = placeOn(r2, S('waveRun', 0.02), 0, 25);
+    const ev2 = [];
+    for (let i = 0; i < 60 * 4.5; i++) {
+      k2.ctl.gas = true;
+      k2.ctl.steer = 0;
+      r2.update(1 / 60);
+      const got = r2.drainEvents();
+      ev2.push(...got);
+      k2.ctl.drift = got.some((e) => e.type === 'launch' && e.kart === k2);
+    }
+    tricks = ev2.filter((e) => e.type === 'boost' && e.a === 'trick').length;
+    check('bluedive: rolling waves throw a fast kart, and a hop off a crest earns a trick boost', launches >= 2 && tricks >= 1, `${launches} launches off crests, ${tricks} trick boosts`);
+  }
+
+  // Beach sand: loose sand holds you back, the wet sand by the water is fast
+  {
+    const race = solo();
+    const z = B.main.zones.find((q) => q.kind === 'softsand');
+    const k = placeOn(race, z.s0 + 2, (z.d0 + z.d1) / 2, 0);
+    let top = 0;
+    run(race, 3, () => {
+      k.ctl.gas = true;
+      k.ctl.steer = 0;
+      if (k.loc.s < z.s1) top = Math.max(top, k.vf);
+    });
+    const wet = B.main.zones.filter((q) => q.kind === 'boost' && q.look === 'wetsand');
+    const r2 = solo();
+    const w0 = wet[0];
+    const k2 = placeOn(r2, w0.s0 - 10, (w0.d0 + w0.d1) / 2, 20);
+    const ev = run(r2, 1.2, () => {
+      k2.ctl.gas = true;
+      k2.ctl.steer = 0;
+    });
+    check('bluedive: loose sand holds a kart back, wet sand boosts it', top < k.baseSpeed() * 0.7 && ev.some((e) => e.type === 'boost' && e.kart === k2), `top ${top.toFixed(1)} of ${k.baseSpeed().toFixed(1)} in soft sand, ${wet.length} wet patches`);
+  }
+
+  // The Bubble Shelf: the bubbles rising from the crack carry a kart over it, up onto the ledge,
+  // and the shelf beats the road round the bend
+  {
+    const shelf = B.byId.shelf;
+    const lap = (useShelf) => {
+      const race = new Race({ track: 'bluedive', laps: 1, cc: 150, racers: [{ name: 'Bot', bot: true, config: { character: 'pepper' } }], seed: 3, items: false });
+      race.items.hazards = [];
+      race.state = 'race';
+      const k = race.karts[0];
+      const p = main.point(shelf.branch.fromS - 30, 0);
+      k.setPos(p.x, p.y, p.z, p.head);
+      k.vx = Math.cos(p.head) * 24;
+      k.vz = Math.sin(p.head) * 24;
+      race.brains[0].forks = { shelf: { lap: k.lap, take: useShelf } };
+      let high = -Infinity, lifted = false, t = 0, fell = false;
+      for (let i = 0; i < 60 * 14; i++) {
+        race.update(1 / 60);
+        for (const e of race.drainEvents()) {
+          if (e.type === 'bubblelift') lifted = true;
+          if (e.type === 'fall') fell = true;
+        }
+        if (k.path === shelf && k.onGround) high = Math.max(high, k.y - main.point(B.mainS(shelf, k.loc.s), 0).yc);
+        t += 1 / 60;
+        if (k.loc.path === main && k.loc.s > shelf.branch.toS + 10) break;
+      }
+      return { t, high, lifted, fell, k };
+    };
+    const up = lap(true), round = lap(false);
+    check('bluedive: the bubbles carry a kart over the crack onto the Bubble Shelf', up.lifted && up.high > 6.5 && !up.fell, `drove ${up.high.toFixed(1)} units over the reef, ${up.fell ? 'fell' : 'no fall'}`);
+    check('bluedive: and the Bubble Shelf is a shortcut', up.t < round.t - 0.6, `${up.t.toFixed(2)} s over the shelf, ${round.t.toFixed(2)} s round the bend`);
+  }
+
+  // The new creatures, one at a time on a quiet stretch of the beach
+  const SB = S('start', 0.4);
+  const tryIt = (spec, secs, driveIn, kartD = 0, fn, at0 = SB) => {
+    const race = solo();
+    const p = main.point(at0, spec.d || 0);
+    const h = race.items.makeHazard(Object.assign({}, spec, { x: p.x, y: p.y, z: p.z, head: p.head, path: main, s: at0 }), 0);
+    race.items.hazards = [h];
+    const k = placeOn(race, driveIn ? at0 - 16 : at0, kartD, driveIn ? 16 : 0);
+    const trace = [];
+    const ev = run(race, secs, (t) => {
+      k.ctl.gas = !!driveIn;
+      k.ctl.steer = 0;
+      if (fn) fn(k, h, t);
+      trace.push({ t, warn: h.warn || h.state === 'warn', state: h.state, d: k.loc.d });
+    });
+    const hit = (cause) => ev.some((e) => e.type === 'hit' && e.a === cause);
+    const firstHit = (cause) => {
+      const e = ev.find((q) => q.type === 'hit' && q.a === cause);
+      return e ? e.t : null;
+    };
+    return { race, k, h, ev, hit, trace, has: (type) => ev.some((e) => e.type === type) };
+  };
+  let r = tryIt({ kind: 'jelly', d: 0, period: 3.6, phase: 0 }, 1, false);
+  const early = r.hit('jelly');
+  r = tryIt({ kind: 'jelly', d: 0, period: 3.6, phase: 0 }, 3, false);
+  check('bluedive: a jellyfish floats high (drive under it), then sinks and stings', !early && r.hit('jelly'));
+  r = tryIt({ kind: 'whirlpool', d: 0, r: 7 }, 2.5, false, 3);
+  check('bluedive: a whirlpool drags a kart in, its eye spins it out and throws it clear', r.has('whirlpull') && r.hit('whirlpool') && Math.hypot(r.k.x - r.h.x, r.k.z - r.h.z) > r.h.r, `ended ${Math.hypot(r.k.x - r.h.x, r.k.z - r.h.z).toFixed(1)} from its eye`);
+  {
+    const near = tryIt({ kind: 'tentacle', d: -11, period: 5 }, 5, false, -6);
+    const far = tryIt({ kind: 'tentacle', d: -11, period: 5 }, 5, false, 6);
+    const warnAt = near.trace.find((q) => q.state === 'warn'), swipeAt = near.trace.find((q) => q.state === 'swipe');
+    check('bluedive: a tentacle wobbles for over a second, then swipes across its side of the road', near.hit('tentacle') && !far.hit('tentacle') && swipeAt.t - warnAt.t >= 1.2, `warning ${(swipeAt.t - warnAt.t).toFixed(2)} s; the far side is clear`);
+  }
+  r = tryIt({ kind: 'cannon', d: -10.5, period: 5 }, 5, false, 0);
+  {
+    const fuse = r.ev.find((e) => e.type === 'fuse'), shot = r.ev.find((e) => e.type === 'cannon');
+    check('bluedive: a cannon fizzes for over a second, then a slow ball rolls across and knocks a kart', r.hit('cannon') && fuse && shot && shot.t - fuse.t >= 1.1, `fuse ${(shot.t - fuse.t).toFixed(2)} s before the shot`);
+  }
+  // (on the seabed, where the eels live: a hop floats long enough there to clear a jolt)
+  const SE = S('eelRun', 0.5);
+  r = tryIt({ kind: 'eel', d: -4, len: 24, w: 8, period: 3.2 }, 3.4, false, -4, null, SE);
+  const other = tryIt({ kind: 'eel', d: -4, len: 24, w: 8, period: 3.2 }, 3.4, false, 4, null, SE);
+  const hopper = tryIt({ kind: 'eel', d: -4, len: 24, w: 8, period: 3.2 }, 3.4, false, -4, (k, h) => {
+    // hop as the pulse comes (it reaches the middle of the strip half way through the zap)
+    k.ctl.drift = h.state === 'zap' && h.zapU > 0.25 && h.zapU < 0.45 && k.onGround;
+  }, SE);
+  check('bluedive: an eel jolts its half of the road (not the other, and a hop clears it)', r.hit('zap') && !other.hit('zap') && !hopper.hit('zap'), `hopper ${hopper.hit('zap') ? 'jolted' : 'clear'}`);
+  r = tryIt({ kind: 'podoboo', look: 'dolphin', d: 0, span: 28, period: 3.4 }, 7, false, -9);
+  check('bluedive: a leaping dolphin knocks a kart near the edge (lightly)', r.hit('dolphin') && !r.hit('fire'));
+  r = tryIt({ kind: 'roller', look: 'beachball', d: 0, range: 0.3, period: 4, r: 1.5 }, 1.5, true);
+  check('bluedive: a beach ball bounces a kart off it, without a spin-out', r.has('bumper') && !r.has('hit'));
+
+  // The Leviathan: it wakes behind the first player into the chase and swims after them, slower
+  // than a kart at full throttle, so only one that stops gets caught
+  {
+    const spec = B.objects.hazards.find((h) => h.kind === 'serpent');
+    const chase = (stopAt) => {
+      const race = solo();
+      race.items.hazards = [race.items.makeHazard(spec, 0)];
+      const sv = race.items.hazards[0];
+      const k = placeOn(race, spec.s - 6, 0, 22);
+      let woke = false, bites = 0, minGap = Infinity;
+      const ev = run(race, 16, (t) => {
+        k.ctl.gas = t < stopAt;
+        k.ctl.brake = t >= stopAt;
+        k.ctl.steer = U.clamp(-k.loc.d * 0.15, -1, 1);
+        if (sv.mode === 'chase') minGap = Math.min(minGap, k.loc.mainS - sv.hs);
+      });
+      woke = ev.some((e) => e.type === 'serpent');
+      bites = ev.filter((e) => e.type === 'chomp').length;
+      return { woke, bites, minGap, k, sv };
+    };
+    const fast = chase(99), stop = chase(2.5);
+    check('bluedive: the Leviathan chases a kart at full throttle but never catches it', fast.woke && fast.bites === 0 && fast.minGap > 6, `closest ${fast.minGap.toFixed(1)} units behind`);
+    check('bluedive: and catches one that stops', stop.woke && stop.bites === 1, `${stop.bites} bite(s)`);
+  }
+
+  // The trenches: fall off the edge and the cloud sets you back on the road behind
+  {
+    const race = solo();
+    const s0 = S('trenchA', 0.3);
+    const k = placeOn(race, s0, 0, 20);
+    let furthest = 0, fell = false, back = null;
+    const ev = run(race, 6, () => {
+      k.ctl.gas = !fell;
+      k.ctl.steer = fell ? 0 : 1;
+      if (k.falling) fell = true;
+      else if (!fell && k.loc.onRoad) furthest = Math.max(furthest, k.loc.s);
+      else if (fell && back === null) back = k.loc;
+    });
+    check('bluedive: falling into a trench sets you back on the road behind', ev.some((e) => e.type === 'respawn') && fell && back && back.path === main && back.s <= furthest + 0.5, `furthest on the road s ${furthest.toFixed(0)}, set back at ${back ? back.s.toFixed(0) : '-'}`);
+  }
+
+  // The finale: up the current and out of the sea in a leap, onto the finish island
+  {
+    const race = solo();
+    const k = placeOn(race, S('climb', 0.05), 0, 20);
+    let maxY = -Infinity, airOut = 0;
+    const ev = run(race, 12, () => {
+      k.ctl.gas = true;
+      k.ctl.steer = U.clamp(-k.loc.d * 0.15, -1, 1);
+      maxY = Math.max(maxY, k.y);
+      if (!k.onGround && k.y > 0) airOut += 1 / 60;
+    });
+    check('bluedive: the current carries you up and out of the sea in a leap', airOut > 0.4 && maxY > 3 && !ev.some((e) => e.type === 'fall') && k.loc.s > S('breach', 0.5), `${airOut.toFixed(2)} s in the air over the surface, up to y ${maxY.toFixed(1)}`);
+  }
+
+  // the road never runs back close to itself (a loop's ribbon is its own business)
+  let closest = Infinity;
+  for (let i = 0; i < main.n; i += 2) {
+    for (let j = i + 40; j < main.n; j += 2) {
+      if (main.s[j] - main.s[i] < 100) continue;
+      const d = Math.hypot(main.x[i] - main.x[j], main.z[i] - main.z[j]);
+      if (d < closest) closest = d;
+    }
+  }
+  check('bluedive: the road never comes within 40 units of itself', closest >= 40, `closest ${closest.toFixed(1)} units`);
+}
+
 // Every song is well-formed: whole bars, lines of one length, drum patterns the length of the bar,
 // real note names (a "d" after a note lowers it a quarter tone).
 {

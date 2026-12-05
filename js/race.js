@@ -113,6 +113,7 @@ class Race {
 
   update(dt) {
     this.time += dt;
+    this.track.time = this.time; // moving waves on the road follow the race clock
     if (this.state === 'intro') {
       this.introT -= dt;
       if (this.introT <= 0) {
@@ -183,6 +184,10 @@ class Race {
       for (let j = i + 1; j < ks.length; j++) {
         const b = ks[j];
         if (b.falling || b.ghost) continue;
+        if (a.loop || b.loop) {
+          if (a.loop === b.loop) this.loopBump(a, b);
+          continue;
+        }
         const dx = b.x - a.x, dz = b.z - a.z;
         const dd = dx * dx + dz * dz;
         if (dd >= R2 * R2 || Math.abs(a.y - b.y) > 1.6) continue;
@@ -233,6 +238,46 @@ class Race {
     }
   }
 
+  // Two karts on the same loop bump on the loop's own strip (along it and across it), the same way
+  // as on the road. Both are on anti-gravity: a real knock gives each a spin boost.
+  loopBump(a, b) {
+    const R2 = KART_R * 2;
+    const du = b.lu - a.lu, dd = b.ld - a.ld;
+    const dist = Math.hypot(du, dd);
+    if (dist >= R2 || Math.abs((a.lh || 0) - (b.lh || 0)) > 1.6) return;
+    const nu = dist > 0.01 ? du / dist : 1, nd = dist > 0.01 ? dd / dist : 0;
+    const ma = a.tune.mass, mb = b.tune.mass, over = R2 - dist;
+    a.lu -= nu * over * (mb / (ma + mb));
+    a.ld -= nd * over * (mb / (ma + mb));
+    b.lu += nu * over * (ma / (ma + mb));
+    b.ld += nd * over * (ma / (ma + mb));
+    // closing speed along the line between them (each kart's velocity on the strip)
+    const vel = (k) => {
+      const cu = Math.cos(k.lyaw), su = Math.sin(k.lyaw);
+      return [k.vf * cu - k.lvl * su, k.vf * su + k.lvl * cu];
+    };
+    const va = vel(a), vb = vel(b);
+    const vrel = (vb[0] - va[0]) * nu + (vb[1] - va[1]) * nd;
+    if (vrel < 0) {
+      const J = (-1.3 * vrel) / (1 / ma + 1 / mb);
+      a.vf -= (J / ma) * nu;
+      b.vf += (J / mb) * nu;
+      a.lvl -= (J / ma) * nd * 0.6;
+      b.lvl += (J / mb) * nd * 0.6;
+    }
+    const shove = CFG.bumpForce * 0.06;
+    a.lvl -= nd * shove * (mb / ma);
+    b.lvl += nd * shove * (ma / mb);
+    if (vrel < -2.5) {
+      this.emit('bump', a, b, -vrel);
+      a.vis.bump = b.vis.bump = Math.min(1, -vrel / 12);
+    }
+    if (vrel < -1) {
+      a.spinBoost();
+      b.spinBoost();
+    }
+  }
+
   progress(dt) {
     const T = this.track;
     for (const k of this.karts) {
@@ -251,7 +296,7 @@ class Race {
       // wrong way?
       const p = k.loc.path;
       const along = k.vx * p.tx[k.loc.i] + k.vz * p.tz[k.loc.i];
-      k.wrongT = along < -3 && !k.finished ? k.wrongT + dt : Math.max(0, k.wrongT - dt * 3);
+      k.wrongT = along < -3 && !k.finished && !k.loop ? k.wrongT + dt : Math.max(0, k.wrongT - dt * 3);
       if (this.state !== 'race' || k.finished) continue;
       const lap = U.clamp(Math.floor(k.totalS / T.lapLen) + 1, 1, this.laps);
       if (lap > k.lap && k.lap > 0) {

@@ -88,6 +88,32 @@ class ItemSystem {
   //   acorntree  period [4.8], phase, ceil [8] (height of the boughs), spots [{ds, d}] (where acorns
   //            land, ds along the road from the tree's place and d across), r [2.2] (splat radius)
   //                                                          talk, talkU, spots[{x, y, z, state, drop, grow}]
+  //   whirlpool  r [7] (pull radius), core [1.8] (the eye: spins you out), pull [8]  spin
+  //   jelly    period [3.6], phase, top [6] (how high it floats), r [1.3]
+  //                                                          lift (bottom of the bell above the road),
+  //                                                          warn (sinking towards the road)
+  //   school   period [5], phase, span [2*hw+18] (sweep across), drift [8] (swerve along), r [4.5]
+  //            (harmless: a shoal of fish that hides the road behind it)
+  //                                                          active, u (0..1 through a sweep), dir
+  //   tentacle period [5], phase, len [1.45*hw] (reach across the road from its base beside it)
+  //                                                          state (hide, warn, swipe, lift), rise
+  //                                                          (0..1 out of the floor), warnU, angle
+  //                                                          (sweep, radians from straight across)
+  //   cannon   period [5], phase, speed [8] (the ball's speed across the road), reach [2*|d|]
+  //                                                          warn, warnU, ball (in flight),
+  //                                                          bx, by, bz (the ball), shots
+  //   eel      period [3.2], phase, len [24] (along the road), w [8] (across it)
+  //                                                          state (idle, warn, zap), zapU (0..1
+  //                                                          along the zap), warnU
+  //   serpent  seg1/t1 (where the chase ends), lead [28] (how far behind it wakes), speed [0.8]
+  //            (x the 150cc top speed of the engine class: slower than any kart at full throttle)
+  //                                                          mode (sleep, rise, chase, dive), hs, hd
+  //                                                          (head: s along the main road and d),
+  //                                                          rise (0..1 out of the abyss), target,
+  //                                                          gap (head to its target), jaw (0..1)
+  // Looks on the shared kinds: walker 'crab', roller 'beachball' (bounces you off instead of
+  // bowling you over), bumper 'buoy', pole 'searock', podoboo 'dolphin' (a leap over the road: a
+  // lighter knock), geyser 'vent'.
   // All take d (lateral offset of the base). Phases are fractions of a period.
   makeHazard(h, i) {
     const o = Object.assign({ id: i, alive: true, deadT: 0 }, h);
@@ -212,6 +238,77 @@ class ItemSystem {
         o.warnU = 0;
         o.blast = 0; // counts the blasts, so each kart is told once per shove
         break;
+      case 'whirlpool':
+        def('r', 7);
+        def('core', 1.8);
+        def('pull', 8);
+        o.spin = 0;
+        break;
+      case 'jelly':
+        def('period', 3.6);
+        def('phase', 0);
+        def('top', 6);
+        def('r', 1.3);
+        o.lift = o.top;
+        o.warn = false;
+        break;
+      case 'school':
+        def('period', 5);
+        def('phase', 0);
+        def('span', 2 * hw + 18);
+        def('drift', 8);
+        def('r', 4.5);
+        o.active = false;
+        o.u = 0;
+        o.dir = 1;
+        break;
+      case 'tentacle':
+        def('period', 5);
+        def('phase', 0);
+        def('len', hw * 1.45);
+        o.side = (h.d || 0) < 0 ? -1 : 1;
+        o.state = 'hide';
+        o.rise = 0;
+        o.warnU = 0;
+        o.angle = 0;
+        o.r = 1.4;
+        break;
+      case 'cannon':
+        def('period', 5);
+        def('phase', 0);
+        def('speed', 8);
+        def('reach', 2 * Math.abs(h.d || 0));
+        o.side = (h.d || 0) < 0 ? -1 : 1;
+        o.r = 0.9;
+        o.warn = false;
+        o.warnU = 0;
+        o.ball = false;
+        o.bx = o.by = o.bz = 0;
+        o.shots = 0;
+        break;
+      case 'eel':
+        def('period', 3.2);
+        def('phase', 0);
+        def('len', 24);
+        def('w', 8);
+        o.state = 'idle';
+        o.zapU = 0;
+        o.warnU = 0;
+        o.r = 0;
+        break;
+      case 'serpent':
+        def('lead', 28);
+        def('speed', 0.8);
+        o.s1 = h.seg1 !== undefined ? this.track.segS(h.seg1, h.t1 || 0) : h.s + 300;
+        o.mode = 'sleep';
+        o.hs = h.s - o.lead;
+        o.hd = 0;
+        o.rise = 0;
+        o.jaw = 0;
+        o.gap = Infinity;
+        o.target = null;
+        o.r = 3;
+        break;
       case 'acorntree': {
         def('period', 4.8);
         def('phase', 0);
@@ -331,7 +428,8 @@ class ItemSystem {
 
   // ---------- using items ----------
   use(k) {
-    if (!k.item || k.falling || k.spinT > 0 || k.itemCooldown > 0) return false;
+    // (not on a loop: what it threw or dropped would hang in mid-air)
+    if (!k.item || k.falling || k.loop || k.spinT > 0 || k.itemCooldown > 0) return false;
     const kind = k.item;
     const fx = Math.cos(k.head), fz = Math.sin(k.head);
     const back = !!k.ctl.back;
@@ -617,6 +715,27 @@ class ItemSystem {
         case 'acorntree':
           this.cycleAcornTree(h, t);
           break;
+        case 'whirlpool':
+          h.spin += dt * hs * 2.4;
+          break;
+        case 'jelly':
+          this.bobJelly(h, t);
+          break;
+        case 'school':
+          this.sweepSchool(h, t);
+          break;
+        case 'tentacle':
+          this.cycleTentacle(h, t);
+          break;
+        case 'cannon':
+          this.cycleCannon(h, t);
+          break;
+        case 'eel':
+          this.cycleEel(h, t);
+          break;
+        case 'serpent':
+          this.updateSerpent(h, dt);
+          break;
       }
       // how fast it is moving (world units per second)
       h.vx = (h.x - px) / dt;
@@ -669,6 +788,12 @@ class ItemSystem {
         out.a = h.range * 0.4 * Math.sin(w * 0.5);
         out.d = h.d + h.range * Math.sin(w);
         break;
+      case 'cannon': {
+        // the ball (far off the road while none is in flight)
+        const f = this.cannonFlight(h, t);
+        out.d = f < 0 ? 999 : h.d - h.side * (1 + h.speed * f);
+        break;
+      }
     }
     return out;
   }
@@ -869,6 +994,203 @@ class ItemSystem {
       sp.grow = grow;
     });
   }
+  // A jellyfish drifting up and down: it floats high (top) for a while, sinks to the road (warn:
+  // it glows brighter as it comes down), rests there stinging whoever touches it, and floats up.
+  bobJelly(h, t) {
+    const u = (((t / h.period + h.phase) % 1) + 1) % 1;
+    const low = 0.25;
+    let lift;
+    if (u < 0.3) lift = h.top;
+    else if (u < 0.5) lift = low + (h.top - low) * (1 - U.easeInOut((u - 0.3) / 0.2));
+    else if (u < 0.76) lift = low;
+    else lift = low + (h.top - low) * U.easeInOut((u - 0.76) / 0.24);
+    h.warn = u >= 0.2 && u < 0.5;
+    h.lift = h.alive ? lift : h.top;
+  }
+  // A shoal of fish sweeping across the road (every other sweep the other way), swerving along it
+  // as it goes. Harmless: it only hides the road behind it.
+  sweepSchool(h, t) {
+    const c = t / h.period + h.phase;
+    const u = c - Math.floor(c);
+    const live = 0.62;
+    h.active = u < live;
+    if (!h.active) return;
+    const v = u / live;
+    h.u = v;
+    h.dir = Math.floor(c) % 2 === 0 ? 1 : -1;
+    const p = this.placeHazard(h, h.drift * Math.sin(Math.PI * v) - h.drift * 0.5, h.d + h.dir * h.span * (v - 0.5));
+    h.y = p.y + 2.2 + Math.sin(v * Math.PI * 3) * 0.7;
+  }
+  // An octopus tentacle beside the road: hidden in the floor, it rises and wobbles (warn, about a
+  // second and a half), lies down across the road and swipes along it (angle from pointing back
+  // to pointing forward: whoever it catches spins out), lifts and sinks back. It reaches len units
+  // in from its base: the far side of the road is always clear.
+  cycleTentacle(h, t) {
+    const u = (((t / h.period + h.phase) % 1) + 1) % 1;
+    const w0 = 0.32, s0 = 0.62, s1 = 0.76, l1 = 0.88;
+    let state = 'hide', rise = 0, angle = -1.15;
+    if (u >= w0 && u < s0) {
+      state = 'warn';
+      rise = Math.min(1, (u - w0) / 0.08);
+    } else if (u >= s0 && u < s1) {
+      state = 'swipe';
+      rise = 1;
+      angle = -1.15 + 2.3 * U.easeInOut((u - s0) / (s1 - s0));
+    } else if (u >= s1 && u < l1) {
+      state = 'lift';
+      rise = 1 - (u - s1) / (l1 - s1);
+      angle = 1.15;
+    }
+    if (!h.alive) {
+      state = 'hide';
+      rise = 0;
+    }
+    if (state === 'warn' && h.state !== 'warn') this.race.emit('tentaclewarn', null, h);
+    if (state === 'swipe' && h.state !== 'swipe') this.race.emit('tentacle', null, h);
+    h.warnU = state === 'warn' ? (u - w0) / (s0 - w0) : 0;
+    h.state = state;
+    h.rise = rise;
+    h.angle = angle;
+  }
+  // Where the tentacle's tip is: {x, z} (it lies across the road from its base, turned by angle
+  // towards the way the road runs).
+  tentacleTip(h, out) {
+    const ix = -h.nx * h.side, iz = -h.nz * h.side; // straight across, into the road
+    const tx = h.nz, tz = -h.nx; // along the road (n = (-tz, tx))
+    const ca = Math.cos(h.angle), sa = Math.sin(h.angle);
+    out.x = h.x + (ix * ca + tx * sa) * h.len;
+    out.z = h.z + (iz * ca + tz * sa) * h.len;
+    return out;
+  }
+  // Seconds a cannon's ball has been flying at time t (-1 while none is: the fuse burns first).
+  cannonFlight(h, t) {
+    const c = t / h.period + h.phase;
+    const u = c - Math.floor(c);
+    const fire = 0.42;
+    if (u < fire) return -1;
+    const f = (u - fire) * h.period;
+    return 1 + h.speed * f > h.reach + 2 ? -1 : f;
+  }
+  // A cannon in the wreck's side: its fuse fizzes (warn), it fires a slow cannonball straight
+  // across the road and the ball rolls on through the water until it sinks on the far side.
+  cycleCannon(h, t) {
+    const c = t / h.period + h.phase;
+    const u = c - Math.floor(c);
+    const warn = h.alive && u >= 0.17 && u < 0.42;
+    h.warnU = warn ? (u - 0.17) / 0.25 : 0;
+    if (warn && !h.warn) this.race.emit('fuse', null, h);
+    h.warn = warn;
+    const f = h.alive ? this.cannonFlight(h, t) : -1;
+    const was = h.ball;
+    h.ball = f >= 0 && h.popped !== Math.floor(c);
+    if (h.ball && !was) {
+      h.shots++;
+      this.race.emit('cannon', null, h);
+    }
+    if (h.ball) {
+      const p = h.path.point(h.s, h.d - h.side * (1 + h.speed * f), this._pt);
+      h.bx = p.x;
+      h.bz = p.z;
+      h.by = p.y + 1.25 + 0.25 * Math.sin(f * 5);
+    }
+    h.cycle = Math.floor(c);
+  }
+  // An electric eel lying along the road: it hums and glows (warn), then a pulse of lightning runs
+  // along it, head to tail, the way the racers go (zapU 0..1: the pulse from one end of its strip
+  // to the other). Whoever is on its strip of road as the pulse goes by is jolted; hop as it
+  // reaches you and it passes under.
+  cycleEel(h, t) {
+    const u = (((t / h.period + h.phase) % 1) + 1) % 1;
+    const w0 = 0.42, z0 = 0.74, z1 = 0.88;
+    let state = 'idle';
+    if (u >= w0 && u < z0) state = 'warn';
+    else if (u >= z0 && u < z1) state = 'zap';
+    if (!h.alive) state = 'idle';
+    if (state === 'zap' && h.state !== 'zap') this.race.emit('zap', null, h);
+    h.warnU = state === 'warn' ? (u - w0) / (z0 - w0) : 0;
+    h.zapU = state === 'zap' ? (u - z0) / (z1 - z0) : 0;
+    h.state = state;
+  }
+  // The Leviathan. It sleeps in the abyss until the first racer (the first player, if anyone is
+  // playing) reaches the start of the chase; then it rises lead units behind them and swims after
+  // them along the road at a steady speed (slower than any kart at full throttle), going for the
+  // nearest racer ahead of it. Whoever it catches is tossed aside; at the end of the chase it
+  // dives back into the deep, and wakes again for the next racer who comes along.
+  updateSerpent(h, dt) {
+    const race = this.race, T = this.track;
+    const v = h.speed * CFG.topSpeed * race.cc.speed * CFG.hazardSpeed;
+    if (h.mode === 'sleep') {
+      h.rise = Math.max(0, h.rise - dt);
+      if ((h.sleepT = (h.sleepT || 0) - dt) > 0) return;
+      const humans = race.karts.some((q) => !q.bot);
+      for (const k of race.karts) {
+        if (k.ghost || k.finished || (humans && k.bot) || !k.loc || k.loc.path !== T.main) continue;
+        const s = k.loc.mainS;
+        if (s < h.s || s > h.s + 30) continue;
+        h.mode = 'chase';
+        h.hs = s - h.lead;
+        h.hd = k.loc.d;
+        h.target = k;
+        this.race.emit('serpent', k, h);
+        break;
+      }
+    } else if (h.mode === 'chase') {
+      h.rise = Math.min(1, h.rise + dt * 0.8);
+      h.hs += v * dt * (0.4 + 0.6 * h.rise);
+      // go for the nearest racer ahead (within reach)
+      let best = null, bestGap = 90;
+      for (const k of race.karts) {
+        if (k.ghost || k.falling || !k.loc || k.loc.path !== T.main) continue;
+        const gap = k.loc.mainS - h.hs;
+        if (gap > -1 && gap < bestGap) {
+          best = k;
+          bestGap = gap;
+        }
+      }
+      h.target = best;
+      h.gap = best ? bestGap : Infinity;
+      if (best) h.hd = U.approach(h.hd, best.loc.d, 5 * dt);
+      else h.hd = U.approach(h.hd, 0, 2 * dt);
+      h.jaw = U.approach(h.jaw, h.gap < 10 ? 1 : 0.2, dt * 3);
+      if (h.hs >= h.s1) {
+        h.mode = 'dive';
+        this.race.emit('serpentdive', null, h);
+      }
+    } else {
+      // dive: on along the road, sinking back into the deep
+      h.hs += v * dt;
+      h.rise = Math.max(0, h.rise - dt * 0.7);
+      h.jaw = U.approach(h.jaw, 0, dt * 2);
+      if (h.rise <= 0) {
+        h.mode = 'sleep';
+        h.sleepT = 3;
+        h.target = null;
+        h.gap = Infinity;
+      }
+    }
+    const p = T.main.point(h.hs, h.hd, this._pt);
+    h.x = p.x;
+    h.z = p.z;
+    h.y = p.y + 2.4 - (1 - h.rise) * 14;
+    h.head = p.head;
+  }
+  // The Leviathan's jaws: a racer it reaches is tossed up and spun (each racer at most once
+  // every few seconds, so it can get away again).
+  serpentBite(h, k) {
+    if (h.mode !== 'chase' || h.rise < 0.6 || k.loop) return;
+    if (!k.loc || k.loc.path !== this.track.main || k.serpentT > this.race.time) return;
+    const gap = k.loc.mainS - h.hs;
+    if (gap < -1.5 || gap > 2.4 || Math.abs(k.loc.d - h.hd) > 4.2) return;
+    k.serpentT = this.race.time + 4;
+    if (k.starT > 0) {
+      this.race.emit('squash', k, h);
+      return;
+    }
+    if (k.spinOut(CFG.spinOutTime * 1.2, 'serpent')) {
+      this.popUp(k, 7);
+      this.race.emit('chomp', k, h);
+    }
+  }
   acornImpact(h, sp) {
     this.race.emit('acorn', null, sp);
     for (const k of this.race.karts) {
@@ -905,13 +1227,65 @@ class ItemSystem {
         continue;
       }
       if (h.kind === 'podoboo') {
-        if (h.active && (k.x - h.x) ** 2 + (k.z - h.z) ** 2 < 1.6 * 1.6 && Math.abs(h.y - (k.y + 0.6)) < 2) k.spinOut(CFG.spinOutTime, 'fire');
+        const dolphin = h.look === 'dolphin';
+        if (h.active && (k.x - h.x) ** 2 + (k.z - h.z) ** 2 < 1.6 * 1.6 && Math.abs(h.y - (k.y + 0.6)) < 2) k.spinOut(dolphin ? CFG.bananaSpinTime : CFG.spinOutTime, dolphin ? 'dolphin' : 'fire');
         continue;
       }
       if (h.kind === 'icicle') continue; // only hurts as it shatters (see cycleIcicle)
       if (h.kind === 'acorntree') continue; // its acorns hurt as they land (see cycleAcornTree)
       if (h.kind === 'jet') {
         this.jetPush(h, k);
+        continue;
+      }
+      if (h.kind === 'school') continue; // only fish
+      if (h.kind === 'serpent') {
+        this.serpentBite(h, k);
+        continue;
+      }
+      if (h.kind === 'whirlpool') {
+        this.whirl(h, k);
+        continue;
+      }
+      if (h.kind === 'tentacle') {
+        if (h.state !== 'swipe' || k.y > h.y + 2.6) continue;
+        const tip = this.tentacleTip(h, this._tip || (this._tip = {}));
+        const ax = tip.x - h.x, az = tip.z - h.z, L = Math.hypot(ax, az) || 1;
+        const along = ((k.x - h.x) * ax + (k.z - h.z) * az) / L;
+        const perp = Math.abs((k.x - h.x) * az - (k.z - h.z) * ax) / L;
+        if (along < -0.5 || along > L + 0.6 || perp > 1.5) continue;
+        if (k.starT > 0) this.knockOut(h, k, 5);
+        else if (k.spinOut(CFG.spinOutTime, 'tentacle')) this.popUp(k, 5);
+        continue;
+      }
+      if (h.kind === 'cannon') {
+        if (!h.ball) continue;
+        if ((k.x - h.bx) ** 2 + (k.z - h.bz) ** 2 > (h.r + KART_R * 0.85) ** 2 || Math.abs(k.y + 0.7 - h.by) > 1.7) continue;
+        h.ball = false;
+        h.popped = h.cycle; // the ball bursts on whoever it hits
+        this.race.emit('cannonhit', k, h);
+        if (k.starT > 0) continue;
+        if (k.spinOut(CFG.spinOutTime, 'cannon')) this.popUp(k, 5);
+        continue;
+      }
+      if (h.kind === 'eel') {
+        if (h.state !== 'zap' || k.zapT > this.race.time) continue;
+        const loc = k.loc;
+        if (!loc || loc.path !== h.path || loc.excess > 0.5 || Math.abs(loc.s - h.s) > h.len / 2 || Math.abs(loc.d - h.d) > h.w / 2) continue;
+        if (Math.abs(loc.s - (h.s - h.len / 2 + h.len * h.zapU)) > 3.5) continue; // the pulse is elsewhere
+        if (!k.onGround && k.y > loc.y + 0.15) continue; // hopped over it
+        k.zapT = this.race.time + 1.2;
+        if (k.starT > 0) continue;
+        k.spinOut(CFG.bananaSpinTime, 'zap');
+        continue;
+      }
+      if (h.kind === 'jelly') {
+        // the bell is about 2.2 tall: drive under it while it floats high
+        const dxj = k.x - h.x, dzj = k.z - h.z;
+        if (dxj * dxj + dzj * dzj > (h.r + KART_R * 0.85) ** 2) continue;
+        const bottom = h.y + h.lift;
+        if (k.y + 1.6 < bottom || k.y > bottom + 2.2) continue;
+        if (k.starT > 0) this.knockOut(h, k, 5);
+        else k.spinOut(CFG.bananaSpinTime, 'jelly');
         continue;
       }
       const dx = k.x - h.x, dz = k.z - h.z;
@@ -946,11 +1320,13 @@ class ItemSystem {
           else k.spinOut(CFG.bananaSpinTime, h.kind);
           continue;
         case 'roller':
-          // a star shatters it; otherwise it bowls you over and pops you up
+          // a star shatters it; otherwise it bowls you over and pops you up (a beach ball just
+          // bounces you off it, like a bumper)
           if (k.starT > 0) {
             this.knockOut(h, k, 6);
             continue;
           }
+          if (h.look === 'beachball') break;
           if (k.spinOut(CFG.spinOutTime * 1.1, 'roller')) this.popUp(k, 4);
           break;
         case 'mole':
@@ -973,7 +1349,7 @@ class ItemSystem {
       k.x = h.x + nx * R;
       k.z = h.z + nz * R;
       const vn = k.vx * nx + k.vz * nz;
-      if (h.kind === 'bumper') {
+      if (h.kind === 'bumper' || h.look === 'beachball') {
         if (vn < 0) {
           k.vx -= nx * vn * 2.2;
           k.vz -= nz * vn * 2.2;
@@ -1015,6 +1391,39 @@ class ItemSystem {
   popUp(k, vy) {
     k.vy = vy;
     k.onGround = false;
+  }
+  // A whirlpool drags whatever floats in it towards its eye and round it (harder the nearer the
+  // eye); the eye itself spins a kart out and throws it clear. Stars and karts in the air are
+  // left alone.
+  whirl(h, k) {
+    // (a kart it has just spun out is left alone for a moment, so it can't be dragged back in)
+    if (k.starT > 0 || !k.onGround || k.loop || k.whirlT > this.race.time) return;
+    const dx = k.x - h.x, dz = k.z - h.z, d = Math.hypot(dx, dz);
+    if (d > h.r || Math.abs(k.y - h.y) > 2.5) return;
+    const dt = this.dt || 1 / 60;
+    if (d < h.core) {
+      k.whirlT = this.race.time + 2.5;
+      if (k.spinOut(CFG.spinOutTime, 'whirlpool')) {
+        // thrown up and clear, on down the road
+        this.popUp(k, 7);
+        const tx = h.nz, tz = -h.nx;
+        k.vx = tx * 11;
+        k.vz = tz * 11;
+        this.race.emit('whirl', k, h);
+      }
+      return;
+    }
+    const f = 1 - d / h.r, nx = dx / (d || 1), nz = dz / (d || 1);
+    const pull = h.pull * (0.35 + 0.65 * f) * f;
+    // carried in (like a current) and round (clockwise), and some of it kept as speed
+    k.x -= (nx * pull * 0.8 - nz * pull * 0.5) * dt;
+    k.z -= (nz * pull * 0.8 + nx * pull * 0.5) * dt;
+    k.vx -= nx * pull * 1.6 * dt;
+    k.vz -= nz * pull * 1.6 * dt;
+    if (!(k.whirlNear > this.race.time)) {
+      k.whirlNear = this.race.time + 1.5;
+      this.race.emit('whirlpull', k, h);
+    }
   }
 
   // ---------- key gates ----------

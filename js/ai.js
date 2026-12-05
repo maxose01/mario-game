@@ -43,6 +43,10 @@ class BotBrain {
       this.runOut();
       return;
     }
+    if (k.loop) {
+      this.loopDrive();
+      return;
+    }
     this.laneT -= dt;
     this.driftWait = (this.driftWait || 0) - dt;
     if (this.laneT <= 0) {
@@ -85,6 +89,14 @@ class BotBrain {
     lane = U.clamp(lane + this.dodge, -0.85, 0.85);
     const tp = path.point(Math.min(path.closed ? s + look : path.length, s + look), lane * hw);
     let tx = tp.x, tz = tp.z;
+    // a loop ahead: aim straight on into it (the road under a loop is an S nobody drives)
+    const lp = path === T.main && T.loops.length ? T.inLoop(s + look) : null;
+    if (lp && s < lp.s1) {
+      const q = lp.frame(Math.min(0, s + look - lp.s0), this._lf || (this._lf = {}));
+      const lat = U.clamp(lane * hw, -lp.hw * 0.6, lp.hw * 0.6);
+      tx = q.x + q.rx * lat + q.fx * Math.max(0, s + look - lp.s0);
+      tz = q.z + q.rz * lat + q.fz * Math.max(0, s + look - lp.s0);
+    }
     if (path.branch && s + look > path.length) {
       // running off the end of a branch: aim down the main road after it (from where we are: a kart
       // beyond the end still counts as on the branch, with s held at its end)
@@ -107,7 +119,11 @@ class BotBrain {
 
     // drifting: hop into long bends, steer the slide to hold the line, release on the exit
     const bend = Math.abs(cFar) > 1 / 75 && Math.sign(cAhead) === Math.sign(cFar);
-    if (CFG.botDrift && !k.drift && !k.hopping && bend && sp > k.maxNow * 0.6 && Math.abs(err) < 0.5 && k.onGround && this.driftWait <= 0) {
+    // under water a hop floats about twice as long: no drift hop where the road drops away (the
+    // kart would sail on past the bend), and in the hop only as much steer as the bend needs
+    const floaty = k.gravNow() < CFG.gravity * 0.9;
+    const drops = floaty && k.loc && path.point(Math.min(path.closed ? s + 14 : path.length, s + 14), 0).yc < k.loc.y - 0.8;
+    if (CFG.botDrift && !k.drift && !k.hopping && bend && !drops && sp > k.maxNow * 0.6 && Math.abs(err) < 0.5 && k.onGround && this.driftWait <= 0) {
       c.drift = true;
       steer = Math.sign(cFar);
     } else if (k.drift) {
@@ -122,7 +138,8 @@ class BotBrain {
       if (!c.drift) this.driftWait = 0.6;
     } else if (k.hopping) {
       c.drift = true;
-      steer = Math.sign(cFar) || steer;
+      const dir = Math.sign(cFar) || Math.sign(steer);
+      steer = !floaty ? dir || steer : dir * U.clamp(Math.sign(steer) === dir ? Math.abs(steer) : 0, 0.3, 1);
     } else c.drift = false;
     c.steer = steer;
     this.lastSteer = steer;
@@ -131,6 +148,20 @@ class BotBrain {
     // ease off for very sharp turns at speed
     if (!k.drift && Math.abs(err) > 0.9 && sp > 12) c.gas = false;
     this.thinkItems(dt, path, s);
+  }
+
+  // On a loop: hold a lane on the loop's strip (steering the yaw towards it), full throttle.
+  loopDrive() {
+    const k = this.k, c = k.ctl, lp = k.loop;
+    const lane = U.clamp(this.bias, -0.5, 0.5) * (lp.hw - 1.5);
+    const want = Math.atan2(lane - k.ld, 8 + Math.max(0, k.vf) * 0.3);
+    c.steer = U.clamp((want - k.lyaw) * 2.6, -1, 1);
+    c.gas = true;
+    c.brake = false;
+    c.drift = false;
+    c.item = false;
+    this.lastSteer = c.steer;
+    this.stuckT = 0;
   }
 
   // Gliding: fly down the middle of the road far ahead, or straight through the next boost
@@ -254,7 +285,9 @@ class BotBrain {
   forkTake(br) {
     const f = this.forks[br.id];
     if (f && f.lap === this.k.lap) return f.take;
-    const take = this.rnd() < 0.5;
+    // (a course may make a fork a rarer pick: branch botTake, the share of bots that take it)
+    const p = br.branch && br.branch.def.botTake !== undefined ? br.branch.def.botTake : 0.5;
+    const take = this.rnd() < p;
     this.forks[br.id] = { lap: this.k.lap, take };
     return take;
   }
@@ -374,7 +407,8 @@ class BotBrain {
         case 'roller':
         case 'penguin':
         case 'skier':
-        case 'cow': {
+        case 'cow':
+        case 'cannon': {
           if (h.path !== path) {
             consider(h.x, h.z, h.r + 0.4);
             break;
@@ -409,7 +443,29 @@ class BotBrain {
           if (h.state !== 'gone' && h.state !== 'grow') consider(h.x, h.z, 1.8);
           break;
         case 'jet':
-          break; // a shove, not a blow: a bot just steers back to its line
+        case 'school':
+        case 'serpent':
+          break; // a shove, harmless fish, or something behind: a bot just drives its line
+        case 'whirlpool':
+          consider(h.x, h.z, h.r * 0.8);
+          break;
+        case 'jelly':
+          if (h.warn || h.lift < 2.6) consider(h.x, h.z, h.r + 0.6);
+          break;
+        case 'tentacle': {
+          // keep to the far side while it rises and swipes
+          if (h.state === 'hide' && h.rise <= 0) break;
+          const e = h.path.point(h.s, h.d - h.side * h.len * 0.55, this._pt || (this._pt = {}));
+          consider(e.x, e.z, h.len * 0.55);
+          break;
+        }
+        case 'eel': {
+          // off its strip while it hums and zaps (from where the strip starts, or right here)
+          if (h.state === 'idle' || h.path !== path) break;
+          const a0 = h.s - h.len / 2 - s, a1 = h.s + h.len / 2 - s;
+          if (a1 > 0 && a0 < 26) nudge(Math.max(2.5, a0), h.d, h.w / 2, 0.3);
+          break;
+        }
         case 'thorn': {
           // (a row of clumps is dodged as one hedge, by the clump that speaks for it)
           const row = thornRow(items, h);

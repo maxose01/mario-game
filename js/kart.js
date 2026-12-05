@@ -118,6 +118,12 @@ class Kart {
       this.updateFall(dt);
       return;
     }
+    if (this.loop) {
+      this.updateLoop(dt);
+      return;
+    }
+    // where on the main road we start this step (a loop's entrance is crossed between two steps)
+    const sBefore = this.track.loops.length && this.loc && this.loc.path === this.track.main ? this.loc.s : null;
     if (this.boostT > 0) this.boostT -= dt;
     if (this.starT > 0) this.starT -= dt;
     if (this.stallT > 0) this.stallT -= dt;
@@ -149,6 +155,7 @@ class Kart {
     const shielded = this.boostT > 0 || this.starT > 0;
     if (surf === 'offroad' && !shielded) max *= Math.min(1, CFG.offroadSpeed + this.tune.offroad);
     if (surf === 'mud' && !shielded) max *= 0.42;
+    if (surf === 'softsand' && !shielded) max *= 0.66;
     if (surf === 'shallow' && !shielded) max *= 0.82;
     // wading into a splash pool (a shallow zone with look 'splash') at speed: one big splash per entry
     const inPool = surf === 'shallow' && this.onGround;
@@ -237,6 +244,14 @@ class Kart {
     this.collideEdges(px, pz);
     this.collideEnds();
     this.updateVertical(dt, py, surf);
+    // a loop's entrance: the kart is put on the loop's rail (and is never left on the road under it)
+    if (sBefore !== null && this.loc && this.loc.path === this.track.main && !this.falling) {
+      const lp = this.track.inLoop(this.loc.s);
+      if (lp && this.loc.s < lp.s1 - 0.25 && this.y < this.loc.y + 3) {
+        this.enterLoop(lp);
+        return;
+      }
+    }
     if (this.onGround && this.loc) this.antigrav = this.track.isAntigrav(this.loc);
     this.agBlend = U.approach(this.agBlend, this.antigrav ? 1 : 0, 4 * dt);
     this.updatePose(dt);
@@ -387,8 +402,35 @@ class Kart {
     this.relocate();
   }
 
+  // Gravity right now: scaled down under water (track.water), the same as ever everywhere else.
+  gravNow() {
+    const w = this.track.water;
+    return w && this.y < w.level ? CFG.gravity * w.gravity : CFG.gravity;
+  }
+  // Under water nothing sinks faster than water.sink (a glider keeps its own glide path).
+  sinkCap() {
+    const w = this.track.water;
+    if (w && this.y < w.level && !this.gliding && this.vy < -w.sink) this.vy = -w.sink;
+  }
+
   updateVertical(dt, py, surf) {
     const g = this.track.groundY(this.loc && this.loc.excess < 4 ? this.loc : null);
+    // a column of bubbles rising from the floor lifts whatever drives into it (at up to lift.lift
+    // units/s), easing off as it nears lift.h above the road, so it hovers there while it is in the
+    // column (over a rising ledge it rides up with it); out of the column it floats back down
+    const lift = this.loc && this.loc.excess < 4 ? this.track.zoneAt(this.loc, 'bubbles') : null;
+    if (lift && !this.gliding && this.y < this.loc.y + lift.h) {
+      if (this.onGround) {
+        this.onGround = false;
+        this.airT = 0;
+        this.hopping = false;
+        this.vy = Math.max(this.vy, 3);
+        if (!(this.liftAt > this.race.time - 0.6)) this.race.emit('bubblelift', this, lift);
+        this.liftAt = this.race.time;
+      }
+      const want = Math.min(lift.lift || 11, (this.loc.y + lift.h - this.y) * 4);
+      this.vy = U.approach(this.vy, want, (this.gravNow() + 24) * dt) + this.gravNow() * dt;
+    }
     if (this.onGround) {
       const lip = surf === 'ramp' || surf === 'glide';
       if (g === -Infinity && !lip) {
@@ -396,7 +438,7 @@ class Kart {
         this.airT = 0;
         return;
       }
-      const yAir = this.y + this.vy * dt - 0.5 * CFG.gravity * dt * dt;
+      const yAir = this.y + this.vy * dt - 0.5 * this.gravNow() * dt * dt;
       if (g === -Infinity || g < yAir - 0.05 || (surf === 'ramp' && this.overCrest())) {
         // the ground fell away faster than gravity (or a ramp ran straight into a chasm): launch!
         this.onGround = false;
@@ -411,7 +453,7 @@ class Kart {
           this.openGlider();
         }
         this.y = yAir;
-        this.vy -= (this.gliding ? CFG.glideGravity * this.glideFactor() ** 2 : CFG.gravity) * dt;
+        this.vy -= (this.gliding ? CFG.glideGravity * this.glideFactor() ** 2 : this.gravNow()) * dt;
         return;
       }
       this.vy = (g - this.y) / dt;
@@ -430,7 +472,10 @@ class Kart {
       const dive = g !== -Infinity && this.y > g + 1.5;
       const sink = (dive ? CFG.glideSink * CFG.glideDive : CFG.glideSink) * f;
       this.vy = Math.max(-sink, this.vy - CFG.glideGravity * f * f * (dive ? 2 : 1) * dt);
-    } else this.vy -= CFG.gravity * dt;
+    } else {
+      this.vy -= this.gravNow() * dt;
+      this.sinkCap();
+    }
     this.y += this.vy * dt;
     if (g !== -Infinity && this.y <= g) {
       if (this.y >= g - 0.9 || this.airT < 0.05) this.land(g);
@@ -442,12 +487,21 @@ class Kart {
   // Topping a mogul fast enough that its crest curves away quicker than gravity can hold the
   // kart down (from just before the top): it takes off.
   overCrest() {
-    const z = this.loc && this.track.zoneAt(this.loc, 'hump');
-    if (!z) return false;
+    if (!this.loc) return false;
+    const z = this.track.zoneAt(this.loc, 'hump');
+    if (!z) {
+      // a rolling wave's crest, met at the kart's speed relative to the wave
+      const w = this.track.water ? this.track.zoneAt(this.loc, 'wave') : null;
+      if (!w) return false;
+      const q = this.track.waveAt(w, this.loc.s);
+      if (q.u < 0.35 || q.u > 0.8) return false;
+      const crest = w.crest || 9, rel = this.vf - (w.c || 0);
+      return w.h * (Math.PI / crest) ** 2 * Math.sin(Math.PI * q.u) * rel * rel > this.gravNow();
+    }
     const L = z.s1 - z.s0 || 1, u = (this.loc.s - z.s0) / L;
     if (u < 0.4 || u > 0.75) return false;
     const curve = z.h * (Math.PI / L) ** 2 * Math.sin(Math.PI * u);
-    return curve * this.vf * this.vf > CFG.gravity;
+    return curve * this.vf * this.vf > this.gravNow();
   }
 
   // A glider flies a fixed glide path whatever the engine class: it sinks in proportion to its
@@ -562,7 +616,8 @@ class Kart {
     const loc = this.loc, safe = this.lastSafe;
     if (loc && loc.path) {
       for (const z of loc.path.zones) {
-        if (z.kind !== 'gap' || loc.s < z.s0 - 24) continue;
+        // (a gap marked back sets you down where you last drove safely, in front of it again)
+        if (z.kind !== 'gap' || z.back || loc.s < z.s0 - 24) continue;
         const short = safe && safe.path === loc.path && safe.s < z.s0 && loc.s < z.s1 + 60;
         if (loc.s > z.s1 + 3 && !short) continue;
         const p = loc.path.point(z.s1 + 6, 0);
@@ -586,7 +641,8 @@ class Kart {
   updateFall(dt) {
     this.fallT += dt;
     if (this.fallT < 0.6) {
-      this.vy -= CFG.gravity * dt;
+      this.vy -= this.gravNow() * dt;
+      this.sinkCap();
       this.y += this.vy * dt;
       this.x += this.vx * dt * 0.5;
       this.z += this.vz * dt * 0.5;
@@ -618,6 +674,216 @@ class Kart {
     this.race.emit('respawn', this);
   }
 
+  // ---------- loops (see js/loop.js) ----------
+  // Put the kart on a loop's rail. lu = distance into the loop, ld = offset across it, lyaw =
+  // heading relative to the loop's forward, lvl = sideways slide, lh = hop height off the road.
+  enterLoop(lp) {
+    const loc = this.loc;
+    const fx = Math.cos(this.head), fz = Math.sin(this.head);
+    const vf = this.vx * fx + this.vz * fz, vl = -this.vx * fz + this.vz * fx;
+    const frac = U.clamp((loc.s - lp.s0) / (lp.s1 - lp.s0), 0, 1);
+    this.loop = lp;
+    this.lu = frac * lp.length;
+    this.ld = U.clamp(loc.d, -(lp.hw - KART_R * 0.8), lp.hw - KART_R * 0.8);
+    let yaw = this.head - lp.head0;
+    while (yaw > Math.PI) yaw -= Math.PI * 2;
+    while (yaw < -Math.PI) yaw += Math.PI * 2;
+    this.lyaw = U.clamp(yaw, -0.7, 0.7);
+    this.vf = Math.max(vf, this.baseSpeed() * 0.5);
+    this.lvl = vl;
+    this.lh = this.onGround ? 0 : Math.max(0, this.y - loc.y);
+    if (this.lh <= 0) this.onGround = true;
+    this.gliding = false;
+    this.antigrav = true;
+    this.loopF = this.loopF || [1, 0, 0];
+    this.loopU = this.loopU || [0, 1, 0];
+    this.loopLoc = this.loopLoc || {};
+    this.race.emit('loop', this, lp);
+    this.placeOnLoop(1 / 60);
+  }
+
+  // One step on a loop: the same driving as on the road (gas, boosts, steering, grip, drifting,
+  // walls), on the loop unrolled into a straight strip. Magnetic like anti-gravity road: a little
+  // of gravity slows the climb and speeds the way down, nobody falls off, and nobody drops below
+  // half their top speed inside (a spin-out or a stomp can't leave a kart hanging upside down).
+  updateLoop(dt) {
+    const lp = this.loop, c = this.ctl, v = this.vis;
+    if (this.boostT > 0) this.boostT -= dt;
+    if (this.starT > 0) this.starT -= dt;
+    if (this.stallT > 0) this.stallT -= dt;
+    if (this.squishT > 0) this.squishT -= dt;
+    if (this.spinBoostCD > 0) this.spinBoostCD -= dt;
+    if (this.spinT > 0) {
+      this.spinT -= dt;
+      v.spin += dt * 14 * Math.min(1, this.spinT * 2 + 0.3);
+      if (this.spinT <= 0) v.spin = 0;
+    }
+    const ok = this.controllable && (this.race.state === 'race' || this.race.state === 'done');
+    const gas = ok && c.gas, brake = ok && c.brake;
+    this.steer = U.approach(this.steer, ok ? U.clamp(c.steer, -1, 1) : 0, CFG.steerResponse * dt);
+    const fr = lp.frame(this.lu, this._lfr || (this._lfr = {}));
+    this.surface = this.onGround ? 'road' : 'air';
+    const base = this.baseSpeed();
+    let max = base;
+    if (this.boostT > 0) max = base * CFG.boostSpeed;
+    if (this.starT > 0) max = Math.max(max, base * CFG.starSpeed);
+    this.maxNow = max;
+    let vf = this.vf, vl = this.lvl || 0;
+    if (this.onGround) {
+      const accel = CFG.accel * this.race.cc.accel * this.tune.accel;
+      if (this.boostT > 0 && vf < max) vf = Math.min(max, vf + CFG.boostAccel * dt);
+      else if (gas && !brake) {
+        if (vf < max) vf = Math.min(max, vf + accel * (1 - 0.72 * (vf / max) ** 2) * dt);
+        else vf = U.approach(vf, max, 26 * dt);
+      } else if (brake) vf -= CFG.brakeDecel * dt;
+      else {
+        vf = U.approach(vf, 0, CFG.coastDecel * dt);
+        if (vf > max) vf = U.approach(vf, max, 26 * dt);
+      }
+    }
+    vf -= this.gravNow() * fr.fy * 0.3 * dt;
+    vf = Math.max(vf, base * 0.5);
+    const sp = Math.abs(vf);
+    let turn;
+    if (this.drift) {
+      const m = 1 + this.steer * this.drift * CFG.driftSteerRange;
+      turn = this.drift * CFG.steerRate * CFG.driftTurn * 0.78 * m * this.tune.handling * Math.min(1, sp / 10);
+    } else {
+      const high = 1 - 0.2 * U.clamp((sp - base * 0.55) / (base * 0.6), 0, 1);
+      turn = this.steer * CFG.steerRate * this.tune.handling * high;
+    }
+    if (!this.onGround) turn *= 0.8;
+    this.yawRate = turn;
+    this.lyaw = U.clamp(this.lyaw + turn * dt, -0.7, 0.7);
+    const grip = CFG.grip * this.tune.grip * (this.onGround ? 1 : 0.08);
+    const slide = this.drift ? -this.drift * sp * CFG.driftSlide * 0.32 : 0;
+    vl += (slide - vl) * (1 - Math.exp(-grip * dt));
+    this.vf = vf;
+    this.lvl = vl;
+    this.updateDrift(dt, ok, sp);
+    // a hop leaves the loop's road along its normal and falls back onto it
+    if (!this.onGround) {
+      this.airT += dt;
+      this.vy -= CFG.gravity * dt;
+      this.lh = (this.lh || 0) + this.vy * dt;
+      if (this.lh <= 0) {
+        this.lh = 0;
+        this.vy = 0;
+        this.onGround = true;
+        this.airT = 0;
+        if (this.hopping) {
+          this.hopping = false;
+          this.startDrift();
+        }
+      }
+    } else this.lh = 0;
+    // along and across the strip
+    const cu = Math.cos(this.lyaw), su = Math.sin(this.lyaw);
+    let va = this.vf * cu - this.lvl * su, vc = this.vf * su + this.lvl * cu;
+    this.lu += va * dt;
+    this.ld += vc * dt;
+    const lim = lp.hw - KART_R * 0.8;
+    if (Math.abs(this.ld) > lim) {
+      const side = this.ld > 0 ? 1 : -1;
+      this.ld = side * lim;
+      if (vc * side > 0) {
+        if (vc * side > 4) {
+          this.race.emit('wall', this, vc * side);
+          this.vis.bump = Math.min(1, (vc * side) / 20);
+        }
+        vc = -vc * CFG.wallBounce;
+        va *= 1 - CFG.wallSpeedLoss * U.clamp(Math.abs(vc) / (Math.abs(va) + 1), 0, 1);
+        this.lyaw *= 0.5;
+        const c2 = Math.cos(this.lyaw), s2 = Math.sin(this.lyaw);
+        this.vf = Math.max(base * 0.5, va * c2 + vc * s2);
+        this.lvl = -va * s2 + vc * c2;
+      }
+    }
+    if (this.lu >= lp.length) {
+      this.leaveLoop();
+      return;
+    }
+    this.placeOnLoop(dt);
+    this.agBlend = U.approach(this.agBlend, 1, 4 * dt);
+    // visuals, as on the road
+    v.roll = U.lerp(v.roll, (-this.steer * 0.08 - this.drift * 0.16) * Math.min(1, sp / 15), 1 - Math.exp(-10 * dt));
+    v.pitch = U.lerp(v.pitch, 0, 1 - Math.exp(-8 * dt));
+    v.squash = U.lerp(v.squash, 0, 1 - Math.exp(-9 * dt));
+    v.wheel += this.vf * dt * 2.2;
+    v.bump = Math.max(0, v.bump - dt * 3);
+    v.shake = Math.max(0, v.shake - dt * 2.5);
+  }
+
+  // World position, velocity, pose and a road location (for progress) from the kart's place on
+  // its loop.
+  placeOnLoop(dt) {
+    const lp = this.loop;
+    const fr = lp.point(this.lu, this.ld, this.lh || 0, this._lpt || (this._lpt = {}));
+    const px = this.x, py = this.y, pz = this.z;
+    this.x = fr.x;
+    this.y = fr.y;
+    this.z = fr.z;
+    this.vx = (this.x - px) / dt;
+    this.vz = (this.z - pz) / dt;
+    this.loopVY = (this.y - py) / dt;
+    this.head = lp.head0 + this.lyaw;
+    // the kart's own forward (the loop's, turned by its yaw about the loop's normal) and normal
+    const cu = Math.cos(this.lyaw), su = Math.sin(this.lyaw);
+    const F = this.loopF, Up = this.loopU;
+    F[0] = fr.fx * cu + fr.rx * su;
+    F[1] = fr.fy * cu + fr.ry * su;
+    F[2] = fr.fz * cu + fr.rz * su;
+    Up[0] = fr.ux;
+    Up[1] = fr.uy;
+    Up[2] = fr.uz;
+    this.loopPitch = Math.asin(U.clamp(fr.fy, -1, 1));
+    this.bank = 0;
+    this.slopePitch = 0;
+    // where it counts as being on the main road
+    const T = this.track, s = lp.mainS(this.lu);
+    const p = T.main.point(s, 0, this._lmp || (this._lmp = {}));
+    const L = this.loopLoc;
+    L.path = T.main;
+    L.i = p.i;
+    L.s = s;
+    L.mainS = s;
+    L.d = this.ld;
+    L.hw = lp.hw;
+    L.sh = 1;
+    L.excess = -1;
+    L.onRoad = true;
+    L.over = 0;
+    L.yc = p.yc;
+    L.y = p.yc;
+    L.bank = 0;
+    L.tx = p.tx;
+    L.tz = p.tz;
+    L.nx = p.nx;
+    L.nz = p.nz;
+    L.slope = 0;
+    this.loc = L;
+    this.path = T.main;
+  }
+
+  // Off the end of the loop and back onto the road, moving the way it was.
+  leaveLoop() {
+    const lp = this.loop, T = this.track;
+    const over = this.lu - lp.length;
+    const p = T.main.point(lp.s1 + over, this.ld);
+    this.loop = null;
+    this.head = p.head + this.lyaw;
+    const fx = Math.cos(this.head), fz = Math.sin(this.head);
+    this.vx = fx * this.vf - fz * this.lvl;
+    this.vz = fz * this.vf + fx * this.lvl;
+    this.x = p.x;
+    this.z = p.z;
+    this.y = p.y + (this.lh || 0);
+    if (this.onGround) this.vy = 0;
+    this.loc = {};
+    this.relocate();
+    this.race.emit('loopout', this, lp);
+  }
+
   // ---------- damage ----------
   spinOut(t, cause) {
     if (this.starT > 0 || this.falling) return false;
@@ -632,6 +898,7 @@ class Kart {
     // shed speed fast
     this.vx *= 0.35;
     this.vz *= 0.35;
+    if (this.loop) this.vf *= 0.35;
     this.loseCoins(Math.min(this.coins, cause === 'banana' ? 1 : 3));
     this.race.emit('hit', this, cause);
     return true;
@@ -643,6 +910,7 @@ class Kart {
     this.squishT = t;
     this.vx *= 0.2;
     this.vz *= 0.2;
+    if (this.loop) this.vf *= 0.2;
     this.loseCoins(Math.min(this.coins, 2));
     this.race.emit('squish', this);
     return true;

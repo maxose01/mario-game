@@ -327,8 +327,28 @@ class Track {
     this.applyRails();
     this.placeGates();
     this.buildZones();
+    // loops (js/loop.js): rails a kart is put on at the entrance and taken off at the exit
+    this.loops = (def.loops || []).map((o, i) => new LoopRail(this, o, i));
+    // the S under a loop is never driven: it bends nobody's line (bots and corner boards read curv)
+    for (const lp of this.loops) for (let i = this.main.indexAt(lp.s0); i <= this.main.indexAt(lp.s1); i++) this.main.curv[i] = 0;
+    // underwater (y below water.level): gravity is scaled by water.gravity and nothing sinks
+    // faster than water.sink units/s, so hops float and falls are slow
+    this.water = def.water || null;
+    // the race's clock (moving waves on the road read it; Race.update sets it every step)
+    this.time = 0;
     this.objects = this.resolveObjects();
     this._tmp = {};
+  }
+
+  // The loop whose entrance lies between main-road positions a (before) and b (after), if any.
+  loopEntered(a, b) {
+    for (const lp of this.loops) if (a < lp.s0 && b >= lp.s0) return lp;
+    return null;
+  }
+  // Is main-road s on the stretch a loop stands over (the road there is never driven or drawn)?
+  inLoop(s, pad = 0) {
+    for (const lp of this.loops) if (s >= lp.s0 - pad && s <= lp.s1 + pad) return lp;
+    return null;
   }
 
   // Distance from main-road position a forward to b (wrapping on a circuit; can be negative on
@@ -377,6 +397,8 @@ class Track {
 
   // A shortcut across one big arc of the loop: a flatter arc (sweeping phi degrees instead of the
   // segment's full angle) joining the same two ends, so it peels away gently and rejoins gently.
+  // Its height above the main road: lift * a sine hump, or a rise profile [[u, dy], ...] (eased
+  // between its points: a ledge that climbs and comes down again).
   arcShortcut(b) {
     const seg = this.def.segments[b.seg];
     const theta = ((seg.r || seg.l) * Math.PI) / 180, r = seg.rad, phi = (b.phi * Math.PI) / 180;
@@ -389,7 +411,10 @@ class Track {
       const u = k / n;
       const al = theta * (u - 0.5);
       const t = c * Math.cos(al) + Math.sqrt(Math.max(0, Rb * Rb - c * c * Math.sin(al) ** 2));
-      pts.push([u, side * (r - t), (b.lift || 0) * Math.sin(Math.PI * u)]);
+      // ease: fold the ends of the arc onto the main road over that fraction of it, so the branch
+      // leaves and rejoins along the road instead of at an angle
+      const e = b.ease ? smooth01(u / b.ease) * smooth01((1 - u) / b.ease) : 1;
+      pts.push([u, side * (r - t) * e, b.rise ? riseAt(b.rise, u) : (b.lift || 0) * Math.sin(Math.PI * u)]);
     }
     return pts;
   }
@@ -650,8 +675,7 @@ class Track {
       // look / power (a boost pad's candy swirl and the share of a full pad's boost it gives) only
       // exist on the zones that name them
       const extra = {};
-      if (z.look) extra.look = z.look;
-      if (z.power) extra.power = z.power;
+      for (const key of ZONE_EXTRAS) if (z[key] !== undefined) extra[key] = z[key];
       const add = (a, b) => w.path.zones.push(Object.assign({ kind: z.kind, path: w.path, s0: a, s1: b, d0: (z.d || 0) - half, d1: (z.d || 0) + half, h: z.h || 0, flow: z.flow || 0 }, extra));
       if (w.path.closed) {
         // keep zones inside 0..L, splitting any that cross the start line
@@ -690,8 +714,42 @@ class Track {
       const u = (loc.s - z.s0) / (z.s1 - z.s0 || 1);
       if (z.kind === 'ramp' || z.kind === 'glide') y += z.h * u;
       else if (z.kind === 'hump') y += z.h * Math.sin(Math.PI * u);
+      else if (z.kind === 'wave' || z.kind === 'swell') y += this.waveAt(z, loc.s).y;
     }
     return y;
+  }
+  // A water surface that moves (pure: from the race clock, this.time). Both kinds fade in and out
+  // over the first and last 8 units of the zone, so the road never steps.
+  //   swell: a gentle sine swell, h high (crest to mean), wl long, rolling c units/s along the road
+  //          (negative = towards the racers)
+  //   wave:  rolling wave crests, each crest units long and h high, every `every` units, rolling
+  //          c units/s along the road; a crest throws a fast kart into the air like a mogul
+  // Returns {y, slope, u}: height above the road, rise per unit along it, and for a wave how far
+  // through a crest s is (0..1, or -1 between crests).
+  waveAt(z, s) {
+    const out = this._wave || (this._wave = {});
+    const len = z.s1 - z.s0;
+    const fade = Math.max(0, Math.min(1, (s - z.s0) / 8, (z.s1 - s) / 8));
+    const x = s - z.s0 - (z.c || 0) * this.time;
+    out.u = -1;
+    if (z.kind === 'swell') {
+      const wl = z.wl || 30, k = (Math.PI * 2) / wl;
+      out.y = z.h * Math.sin(k * x) * fade;
+      out.slope = z.h * k * Math.cos(k * x) * fade;
+      return out;
+    }
+    const every = z.every || 26, crest = z.crest || 9;
+    const m = ((x % every) + every) % every;
+    if (m >= crest || len <= 0) {
+      out.y = 0;
+      out.slope = 0;
+      return out;
+    }
+    const u = m / crest;
+    out.u = u;
+    out.y = z.h * Math.sin(Math.PI * u) * fade;
+    out.slope = ((z.h * Math.PI) / crest) * Math.cos(Math.PI * u) * fade;
+    return out;
   }
   // Extra ground slope (rise per unit along the road) that ramps and moguls add under a located
   // point, on top of the road's own slope. Used to pitch karts up a ramp.
@@ -705,6 +763,7 @@ class Track {
       const len = z.s1 - z.s0 || 1;
       if (z.kind === 'ramp' || z.kind === 'glide') m += z.h / len;
       else if (z.kind === 'hump') m += ((z.h * Math.PI) / len) * Math.cos((Math.PI * (loc.s - z.s0)) / len);
+      else if (z.kind === 'wave' || z.kind === 'swell') m += this.waveAt(z, loc.s).slope;
     }
     return m;
   }
@@ -722,7 +781,9 @@ class Track {
       const z = zs[k];
       if (loc.s < z.s0 || loc.s > z.s1 || loc.d < z.d0 || loc.d > z.d1) continue;
       if (!SURFACE_ZONES[z.kind]) continue;
-      if (z.kind === 'ramp' || z.kind === 'hump') return loc.onRoad ? 'ramp' : 'offroad';
+      // a rolling wave is a ramp only where a crest is passing (the water between crests is road)
+      if (z.kind === 'wave' && this.waveAt(z, loc.s).u < 0) continue;
+      if (z.kind === 'ramp' || z.kind === 'hump' || z.kind === 'wave') return loc.onRoad ? 'ramp' : 'offroad';
       if (z.kind === 'glide') return loc.onRoad ? 'glide' : 'offroad';
       return z.kind;
     }
@@ -790,8 +851,31 @@ class Track {
   }
 }
 
-// Zone kinds that are driving surfaces (the rest are looked up with zoneAt).
-const SURFACE_ZONES = { boost: 1, ice: 1, mud: 1, shallow: 1, ramp: 1, glide: 1, hump: 1 };
+// Zone kinds that are driving surfaces (the rest are looked up with zoneAt). softsand: loose beach
+// sand that holds a kart back; wave: rolling wave crests (a ramp where a crest passes).
+const SURFACE_ZONES = { boost: 1, ice: 1, mud: 1, shallow: 1, ramp: 1, glide: 1, hump: 1, softsand: 1, wave: 1 };
+// Zone fields copied from the course spec when present: look and power (pads), crest, every, c,
+// wl (waves and swells), lift (bubble columns), back (a gap whose rescue sets you back, not over
+// it).
+const ZONE_EXTRAS = ['look', 'power', 'crest', 'every', 'c', 'wl', 'lift', 'back'];
+
+// Height of a rise profile [[u, dy], ...] at u (0..1), eased between its points.
+function smooth01(x) {
+  x = Math.max(0, Math.min(1, x));
+  return x * x * (3 - 2 * x);
+}
+
+function riseAt(rise, u) {
+  if (u <= rise[0][0]) return rise[0][1];
+  for (let k = 1; k < rise.length; k++) {
+    const [u0, y0] = rise[k - 1], [u1, y1] = rise[k];
+    if (u <= u1) {
+      const t = (u - u0) / (u1 - u0 || 1);
+      return y0 + (y1 - y0) * t * t * (3 - 2 * t);
+    }
+  }
+  return rise[rise.length - 1][1];
+}
 
 function trimTo(dense, a, b) {
   let i0 = 0, i1 = dense.length - 1, d0 = Infinity, d1 = Infinity;

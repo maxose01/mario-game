@@ -13,15 +13,15 @@
 // turns both into vibration patterns it can play (js/pad.js).
 
 // Hits that knock you into a slide rather than a crash.
-const HAPTIC_SLIPS = { banana: 1, penguin: 1, skier: 1 };
+const HAPTIC_SLIPS = { banana: 1, penguin: 1, skier: 1, dolphin: 1, jelly: 1, zap: 1 };
 // How each kind of boost feels as it kicks in: [shot, strength]. Rings, rocket starts and
 // anti-gravity spins have shots of their own.
 const HAPTIC_BOOSTS = { pad: ['boost', 0.6], mushroom: ['boost', 0.9], trick: ['boost', 0.5], turbo1: ['turbo', 0.35], turbo2: ['turbo', 0.6], turbo3: ['turbo', 0.9] };
 // Shocks felt from nearby (events without a kart): how far they reach.
-const HAPTIC_NEAR = { stomp: 18, blast: 30, geyser: 14, icicle: 12, mole: 8, acorn: 12 };
+const HAPTIC_NEAR = { stomp: 18, blast: 30, geyser: 14, icicle: 12, mole: 8, acorn: 12, cannon: 14, tentacle: 14, zap: 10, serpent: 45 };
 // Road styles that rumble under the tyres: [base amplitude, extra at full speed, pulse rate in Hz
 // (0 = one pulse per plank at the kart's speed), irregularity].
-const HAPTIC_ROADS = { wood: [0.2, 0.25, 0, 0.1], stone: [0.1, 0.15, 16, 0.35], dirt: [0.18, 0.22, 11, 0.5], snow: [0.06, 0.1, 14, 0.4] };
+const HAPTIC_ROADS = { wood: [0.2, 0.25, 0, 0.1], pier: [0.2, 0.25, 0, 0.1], stone: [0.1, 0.15, 16, 0.35], dirt: [0.18, 0.22, 11, 0.5], snow: [0.06, 0.1, 14, 0.4] };
 
 class HapticTracker {
   constructor(kart) {
@@ -129,6 +129,11 @@ class HapticTracker {
         return this.shot('bumper', 0.9);
       case 'jetpush':
         return this.shot('bump', 0.45); // the shove of a water jet
+      case 'whirlpull':
+        return this.shot('bump', 0.35); // caught by a whirlpool
+      case 'bubblelift':
+      case 'loop':
+        return this.shot('launch', 0.35); // lifted by bubbles, or onto a loop
       case 'bigsplash':
         return this.shot('land', U.clamp((e.a - 8) / 20 + 0.45, 0.45, 1)); // into the pool at the foot of a plunge
       case 'squash':
@@ -195,7 +200,7 @@ class HapticTracker {
       if (this.onKerb(loc)) take(0.3 + 0.3 * s01, U.clamp(v / 2.2, 4, 24), 0);
       else if (surf === 'offroad') take(0.3 + 0.45 * s01, 8 + 8 * s01, 0.6);
       else if (surf === 'mud') take(0.5 + 0.2 * s01, 6, 0.5);
-      else if (surf === 'shallow' || (loc && loc.path && (loc.path.style[loc.i] === 'water' || race.track.zoneAt(loc, 'current')))) take(0.16 + 0.2 * s01, 10, 0.4);
+      else if (surf === 'shallow' || (loc && loc.path && (loc.path.style[loc.i] === 'water' || loc.path.style[loc.i] === 'sea' || race.track.zoneAt(loc, 'current')))) take(0.16 + 0.2 * s01, 10, 0.4);
       else if (surf !== 'ice' && loc && loc.path && !k.antigrav) {
         const r = HAPTIC_ROADS[loc.path.style[loc.i]];
         if (r) take(r[0] + r[1] * s01, r[2] || U.clamp(v / 1.4, 4, 22), r[3]);
