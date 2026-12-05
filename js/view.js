@@ -146,6 +146,8 @@ class RaceView {
     else if (this.views.length === 3) this.spectator = this.makeCam(0, -1);
     this.banners = new Map(); // per view index
     this.flash = 0;
+    this._gl1 = new THREE.Vector3();
+    this._gl2 = new THREE.Vector3();
     this.minimap = null; // baked map (reset to null to rebake, e.g. after a resize)
     this.vignette = null;
     this.time = 0;
@@ -159,12 +161,45 @@ class RaceView {
       const lap = this.lapOf(v);
       v.theme = { from: lap, to: lap, t: 1 };
     }
+    // headlights where a look is dark (theme.headlight): one lamp per player's kart, there from
+    // the start (so the shaders never change) and lit as its kart goes down into the dark
+    if (this.world.themes.some((th) => th.headlight)) {
+      for (const v of this.views) {
+        const L = new THREE.SpotLight(0xe6f8ff, 0, 60, 0.62, 0.55, 1);
+        this.world.scene.add(L, L.target);
+        v.lamp = { light: L, i: 0, glow: this.fx.glowSprite(0xdff6ff, 2.4) };
+        this.world.scene.add(v.lamp.glow);
+      }
+    }
+  }
+  // Point each player's headlight down the road ahead of their kart, as bright as its look wants.
+  updateLamps(dt) {
+    const w = this.world;
+    for (const v of this.views) {
+      if (!v.lamp) continue;
+      const k = this.kartOf(v), L = v.lamp;
+      const th = w.lookLines ? w.themes[w.lookAt(k.lastMainS)] : w.theme;
+      L.i = U.approach(L.i, th.headlight || 0, dt * 0.8);
+      // (the light stays in the scene at 0 when off: switching it on and off would rebuild every
+      // material's shader, a stutter as you dive)
+      L.light.intensity = L.i * 36;
+      L.glow.visible = L.i > 0.01 && !k.falling;
+      let fx = Math.cos(k.head), fy = 0, fz = Math.sin(k.head), ux = 0, uy = 1, uz = 0;
+      if (k.loop && k.loopF) [fx, fy, fz] = k.loopF;
+      if (k.loop && k.loopU) [ux, uy, uz] = k.loopU;
+      L.light.position.set(k.x + fx * 1.2 + ux * 1.1, k.y + fy * 1.2 + uy * 1.1, k.z + fz * 1.2 + uz * 1.1);
+      L.light.target.position.set(k.x + fx * 16 - ux * 1.5, k.y + fy * 16 - uy * 1.5, k.z + fz * 16 - uz * 1.5);
+      L.light.target.updateMatrixWorld();
+      L.glow.position.set(k.x + fx * 1.4 + ux * 0.8, k.y + fy * 1.4 + uy * 0.8, k.z + fz * 1.4 + uz * 0.8);
+      L.glow.material.opacity = L.i * (CFG.glow !== undefined ? CFG.glow : 1) * 0.8;
+    }
   }
 
   // The lap (index into world.themes) a view is in: its kart's, or for the spectator the kart it films.
   lapOf(v) {
     const race = this.race;
     const k = v === this.spectator ? this.shotKart || race.order[0] || race.karts[0] : this.kartOf(v);
+    if (this.world.lookLines) return this.world.lookAt(k.lastMainS); // a course whose look goes by stretches
     return U.clamp((k.section || 1) - 1, 0, this.world.themes.length - 1);
   }
   // Fade a view's look from one lap to the next over about a second as its kart passes the lap line.
@@ -203,6 +238,8 @@ class RaceView {
     v.glide = k.gliding ? 1 : 0;
     v.pos.set(k.x - Math.cos(k.head) * CFG.camDist, k.y + CFG.camHeight, k.z - Math.sin(k.head) * CFG.camDist);
     v.focus.set(k.x, k.y, k.z);
+    v._up = null;
+    v.inLoop = 0;
   }
 
   // ---------- layout ----------
@@ -229,6 +266,7 @@ class RaceView {
     if (sky && sky.update) sky.update(this.time);
     this.fx.update(dt, this.time, events);
     for (const v of this.views) this.updateCam(v, dt);
+    this.updateLamps(dt);
     if (this.spectator) this.updateSpectator(this.spectator, dt);
     if (this.world.multi) for (const v of this.spectator ? this.views.concat(this.spectator) : this.views) this.updateTheme(v, dt);
     for (const [k, b] of this.banners) {
@@ -240,7 +278,10 @@ class RaceView {
     if (race.p2p && secs && secs.length && !this.sectionIntro && race.state === 'race' && race.raceTime > 1.3) {
       this.sectionIntro = true;
       const unit = race.track.def.lapMode ? 'LAP' : 'SECTION';
-      this.views.forEach((v, vi) => this.banner(vi, unit + ' 1', this.lapAccent(0, '#fff3c4'), 2.2, 54, secs[0].name.toUpperCase()));
+      // (only for a racer still in the first section: one already past it has had its own card)
+      this.views.forEach((v, vi) => {
+        if ((this.kartOf(v).section || 1) === 1) this.banner(vi, unit + ' 1', this.lapAccent(0, '#fff3c4'), 2.2, 54, secs[0].name.toUpperCase());
+      });
     }
   }
 
@@ -270,9 +311,21 @@ class RaceView {
     const su = Math.sin(v.roll), cu = Math.cos(v.roll);
     const want = new THREE.Vector3(k.x - fx * dist - fz * su * height, k.y + height * cu, k.z - fz * dist + fx * su * height);
     if (k.falling) want.set(v.pos.x, Math.max(v.pos.y, k.y + 4), v.pos.z);
-    v.pos.lerp(want, back ? 1 : 1 - Math.exp(-CFG.camLag * dt));
+    // on a loop: the camera rides the loop's rail behind the kart, its up the loop's normal
+    const lp = k.loop && !back ? k.loop : null;
+    let lpUp = null;
+    if (lp) {
+      const lu = k.lu || 0, ld = k.ld || 0;
+      const c = lp.point(lu - dist, ld * 0.5, height, v._lpc || (v._lpc = {}));
+      want.set(c.x, c.y, c.z);
+      const f = lp.frame(lu - dist * 0.5, v._lpf || (v._lpf = {}));
+      lpUp = [f.ux, f.uy, f.uz];
+      v.yaw = k.head;
+    }
+    v.inLoop = U.approach(v.inLoop || 0, lp ? 1 : 0, dt * 4);
+    v.pos.lerp(want, back ? 1 : 1 - Math.exp(-(lp ? 14 : CFG.camLag) * dt));
     // keep the camera above the ground it hovers over
-    const l = race.track.locate(v.pos.x, v.pos.z, v.pos.y, k.path, {});
+    const l = lp ? null : race.track.locate(v.pos.x, v.pos.z, v.pos.y, k.path, {});
     if (l && l.excess < 0) {
       const gy = race.track.groundY(l);
       if (gy !== -Infinity && v.pos.y < gy + 1.2) v.pos.y = gy + 1.2;
@@ -281,15 +334,36 @@ class RaceView {
     const ahead = CFG.camLook + gl * 4;
     const slope = Math.tan(U.clamp(k.slopePitch || 0, -0.6, 0.6)) * ahead * 0.6 * (1 - gl);
     v.look.set(k.x + fx * ahead, k.y + 1.1 - gl * 1.6 + slope, k.z + fz * ahead);
+    if (lp) {
+      const q = lp.point((k.lu || 0) + ahead, (k.ld || 0) * 0.7, 1.1, v._lpl || (v._lpl = {}));
+      v.look.set(q.x, q.y, q.z);
+    }
     v.kick = Math.max(0, v.kick - dt * 2.4);
     v.flash = Math.max(0, v.flash - dt * 2.5);
     if (v.wet) v.wet = Math.max(0, v.wet - dt * 0.55);
+    if (v.dive) v.dive = Math.max(0, v.dive - dt * 0.7);
     const fovT = CFG.camFov + (boosting ? CFG.camBoostFov : 0) + Math.min(1, Math.abs(k.vf) / 30) * 4 + gl * 8 + ag * 3;
     v.fov = U.lerp(v.fov, fovT, 1 - Math.exp(-5 * dt));
     v.shake = Math.max(0, v.shake - dt * 2.2);
     const sh = v.shake * v.shake * CFG.camShake;
     v.cam.position.set(v.pos.x + (Math.random() - 0.5) * sh, v.pos.y + (Math.random() - 0.5) * sh, v.pos.z + (Math.random() - 0.5) * sh);
-    v.cam.up.set(-fz * su, cu, fx * su);
+    // (the up eases into and out of a loop's, so the picture turns over with the kart)
+    const upT = v._upT || (v._upT = new THREE.Vector3());
+    if (lpUp) upT.fromArray(lpUp);
+    else upT.set(-fz * su, cu, fx * su);
+    if (!v._up) v._up = upT.clone();
+    v._up.lerp(upT, lp || v.inLoop > 0.01 ? 1 - Math.exp(-10 * dt) : 1).normalize();
+    v.cam.up.copy(v._up);
+    // a glance back (the Leviathan rising behind): the camera swings round in front of the kart
+    // and looks back down the road past it for a moment, then swings forward again
+    v.glanceT = Math.max(0, (v.glanceT || 0) - dt);
+    v.glance = U.approach(v.glance || 0, v.glanceT > 0 && v.glanceT < 2 && !lp && !back ? 1 : 0, dt * 2.6);
+    if (v.glance > 0) {
+      const g = U.easeInOut(v.glance), hx = Math.cos(k.head), hz = Math.sin(k.head);
+      const sw = Math.sin(g * Math.PI) * 4; // out to the side on the way round
+      v.cam.position.lerp(this._gl1.set(k.x + hx * 7 - hz * sw, k.y + 3.6, k.z + hz * 7 + hx * sw), g);
+      v.look.lerp(this._gl2.set(k.x - hx * 16, k.y + 2.6, k.z - hz * 16), g);
+    }
     v.cam.lookAt(v.look);
     v.cam.fov = v.fov + v.kick * v.kick * 7;
     // speed lines while boosting
@@ -425,12 +499,34 @@ class RaceView {
       case 'squish':
         if (v) v.shake = 1;
         break;
+      case 'serpent':
+        // the Leviathan wakes behind whoever woke it: a quake, a warning and a look back at it
+        if (v) {
+          v.shake = Math.max(v.shake, 0.8);
+          v.glanceT = 2.7; // (it looks once the head is up out of the deep: 0.7 s on, for 2 s)
+          say("IT'S AWAKE!", '#ff5d6c', 2.4, 52, 'RACE FOR THE SURFACE');
+        }
+        break;
+      case 'chomp':
+        if (v) v.shake = 1;
+        break;
       case 'wall':
         if (v && e.a > 9) v.shake = Math.max(v.shake, Math.min(0.7, e.a / 25));
         break;
       case 'land':
         if (v && e.a > 10) v.shake = Math.max(v.shake, 0.35);
         break;
+      case 'dive':
+        // under the surface: a jolt, a blue wash and a rush of bubbles up past the lens
+        if (v) {
+          v.shake = Math.max(v.shake, 0.5);
+          v.dive = 1;
+          v.rush = Array.from({ length: 46 }, () => ({ x: Math.random(), y: 0.75 + Math.random() * 0.6, r: 3 + Math.random() * 11, sp: 0.8 + Math.random() * 0.9, w: Math.random() * TAU }));
+        }
+        break;
+      case 'breach':
+        if (v) v.flash = Math.max(v.flash, 0.8);
+      // (and on into the splash: water on the lens)
       case 'bigsplash':
         // a heavy jolt, and water on the lens for a second or two
         if (v) {
@@ -673,6 +769,70 @@ class RaceView {
     ctx.restore();
   }
 
+  // While the Leviathan is after this kart: red pulsing at the screen's foot and a gap meter,
+  // faster and redder the closer its jaws are.
+  chaseWarning(ctx, v, k, w, h) {
+    const sp = this.serpents || (this.serpents = this.race.items.hazards.filter((hz) => hz.kind === 'serpent'));
+    let gap = Infinity;
+    for (const hz of sp) {
+      if (hz.mode !== 'chase' || hz.rise < 0.3 || !k.loc || k.loc.path !== this.race.track.main || k.finished) continue;
+      const g = k.loc.mainS - hz.hs;
+      if (g > -2 && g < gap) gap = g;
+    }
+    v.chase = U.approach(v.chase || 0, gap < 45 ? 1 : 0, 1 / 30);
+    if (v.chase <= 0) return;
+    const near = gap < 45 ? U.clamp(1 - gap / 45, 0, 1) : 0;
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * (5 + near * 9));
+    ctx.save();
+    const gr = ctx.createLinearGradient(0, h, 0, h * 0.62);
+    gr.addColorStop(0, `rgba(255,40,60,${v.chase * (0.18 + near * 0.32) * (0.6 + 0.4 * pulse)})`);
+    gr.addColorStop(1, 'rgba(255,40,60,0)');
+    ctx.fillStyle = gr;
+    ctx.fillRect(0, h * 0.62, w, h * 0.38);
+    // the meter: the jaws closing on your kart
+    const bw = Math.min(260, w * 0.36), bx = (w - bw) / 2, by = h - 42;
+    ctx.globalAlpha = v.chase;
+    ctx.fillStyle = 'rgba(30,8,20,0.7)';
+    ctx.beginPath();
+    ctx.roundRect(bx - 8, by - 20, bw + 16, 34, 12);
+    ctx.fill();
+    ctx.fillStyle = '#ffd0d6';
+    ctx.font = `700 13px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('LEVIATHAN', w / 2, by - 6);
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.fillRect(bx, by, bw, 7);
+    ctx.fillStyle = near > 0.75 ? `rgb(255,${60 + 80 * pulse},80)` : '#ff6b7d';
+    ctx.fillRect(bx, by, bw * near, 7);
+    ctx.restore();
+  }
+
+  // Going under: the screen washes blue and a rush of bubbles streams up past the lens.
+  diveRush(ctx, v, w, h) {
+    const age = 1 - v.dive; // 0 .. 1
+    ctx.save();
+    ctx.fillStyle = `rgba(40,140,215,${0.4 * v.dive * v.dive})`;
+    ctx.fillRect(0, 0, w, h);
+    const a = Math.min(1, v.dive * 2.2);
+    ctx.lineWidth = 1.6;
+    for (const b of v.rush) {
+      const y = (b.y - age * b.sp * 1.6) * h;
+      if (y < -b.r * 2) continue;
+      const x = (b.x + Math.sin(b.w + age * 9) * 0.012) * w, r = b.r * (h / 400);
+      ctx.strokeStyle = `rgba(235,250,255,${0.75 * a})`;
+      ctx.fillStyle = `rgba(200,240,255,${0.18 * a})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = `rgba(255,255,255,${0.8 * a})`;
+      ctx.beginPath();
+      ctx.arc(x - r * 0.35, y - r * 0.35, r * 0.22, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   drawViewHUD(ctx, v, i, w, h, n) {
     const race = this.race, k = this.kartOf(v);
     if (v.flash > 0) {
@@ -680,6 +840,8 @@ class RaceView {
       ctx.fillRect(0, 0, w, h);
     }
     if (v.wet > 0 && v.drops) this.lensDrops(ctx, v, w, h);
+    if (v.dive > 0 && v.rush) this.diveRush(ctx, v, w, h);
+    this.chaseWarning(ctx, v, k, w, h);
     this.speedLines(ctx, v, w, h);
     // with 3-4 views the shared minimap sits in the middle of the screen, so each quadrant
     // keeps its HUD on its outer edges: right-hand views are mirrored, top views put the

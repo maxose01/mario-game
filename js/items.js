@@ -42,7 +42,8 @@ class ItemSystem {
     this.race = race;
     const T = (this.track = race.track);
     const O = T.objects;
-    this.boxes = O.boxes.map((b) => ({ x: b.x, y: b.y, z: b.z, active: true, t: 0, spin: Math.random() * 6 }));
+    // (a box on a sea's swell rides it: sea = where to ask how high the water is)
+    this.boxes = O.boxes.map((b) => ({ x: b.x, y: b.y, z: b.z, active: true, t: 0, spin: Math.random() * 6, sea: this.onSea(b) }));
     this.coins = O.coins.map((c) => ({ x: c.x, y: c.y, z: c.z, active: true, t: 0 }));
     this.keys = O.keys.map((k) => ({ x: k.x, y: k.y, z: k.z, hover: k.hover, active: true, t: 0 }));
     this.gates = O.gates.map((g) => Object.assign({ openT: 0, anim: 0 }, g));
@@ -357,13 +358,23 @@ class ItemSystem {
     }
   }
 
+  // Is a placed object on a stretch of swell or rolling waves? Then {path, s} to look its lift up.
+  onSea(o) {
+    const zs = o.path && o.path.zones;
+    if (!zs || !zs.some((z) => (z.kind === 'wave' || z.kind === 'swell') && o.s >= z.s0 && o.s <= z.s1)) return null;
+    return { path: o.path, s: o.s };
+  }
+  // A box's height right now (riding the swell, if it floats on one).
+  boxY(b) {
+    return b.sea ? b.y + this.track.seaLift(b.sea.path, b.sea.s) : b.y;
+  }
   // ---------- pickups ----------
   pickups(k) {
     const kx = k.x, ky = k.y + 0.7, kz = k.z;
     for (const b of this.boxes) {
       if (!b.active) continue;
       const dx = b.x - kx, dz = b.z - kz;
-      if (dx * dx + dz * dz > 3.6 || Math.abs(b.y + 1.1 - ky) > 2.2) continue;
+      if (dx * dx + dz * dz > 3.6 || Math.abs(this.boxY(b) + 1.1 - ky) > 2.2) continue;
       b.active = false;
       b.t = CFG.itemBoxRespawn;
       this.race.emit('box', k, b);

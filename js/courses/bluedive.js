@@ -118,7 +118,8 @@
   deck = true;
   add('finishRun', { s: 70 });
 
-  const water = { level: -2, gravity: 0.5, sink: 7 };
+  // under water below level (gravity and sinking scaled); the sea's surface is drawn at surface
+  const water = { level: -2, gravity: 0.5, sink: 7, surface: -0.95 };
   // waves: rolling crests (hop off one near its top for a trick boost) and the slow swell
   const crests = (seg, t, t1, o = {}) => Object.assign({ kind: 'wave', seg, t, t1, d: 0, w: 40, h: 1.5, crest: 10, every: 30, c: 7 }, o);
   const swell = (seg, t, t1, o = {}) => Object.assign({ kind: 'swell', seg, t, t1, d: 0, w: 40, h: 0.7, wl: 34, c: -5 }, o);
@@ -144,14 +145,26 @@
       { name: 'Coral Reef', music: 'dive3', theme: 'reef', seg: at.dive, t: 0.3 },
       { name: 'Deep Sea', music: 'dive4', theme: 'abyss', seg: at.dropOff, t: 0 },
     ],
+    // the look follows the water, not the sections: it turns blue as you go under (just before the
+    // reef's title card) and sunny again as you break the surface for the finish
+    looks: [
+      { theme: 'beach' },
+      { theme: 'ocean', seg: at.jumpDrop, t: 0.25 },
+      { theme: 'reef', seg: at.dive, t: 0.1 },
+      { theme: 'twilight', seg: at.dropOff, t: 0 }, // the glass tunnel: still light enough to watch the whale
+      { theme: 'abyss', seg: at.tubeBend, t: 0.5 },
+      { theme: 'reef', seg: at.climb, t: 0.5 },
+      { theme: 'beach', seg: at.climb, t: 0.86 },
+    ],
     // the chase gets a song of its own (main.js switches to it as the Leviathan wakes)
     chaseMusic: 'dive5',
+    themeFog: true, // the looks' fogNear / fogFar apply: thick blue water, the black deep
     segments: road,
     names: at, // segment indices by name (the tests drive to named places)
     loops,
     branches: [
       { id: 'keep', name: 'Sandcastle Keep', seg: at.castleArc, phi: 50, gate: 'auto', style: 'beach', hw: 5.5, sh: 1.5 },
-      { id: 'cave', name: "Smugglers' Cave", seg: at.caveArc, phi: 40, style: 'sea', hw: 5.5, sh: 1, botTake: 0.15 },
+      { id: 'cave', name: "Smugglers' Cave", seg: at.caveArc, phi: 15, style: 'sea', hw: 5.5, sh: 1, botTake: 0.15 },
       // the Bubble Shelf: across the crack (a gap), up onto a ledge 8 units over the reef and down again
       { id: 'shelf', name: 'Bubble Shelf', seg: at.shelfArc, phi: 70, style: 'reef', hw: 5, sh: 1, botTake: 0.3, rise: [[0, 0], [0.18, 0], [0.4, 7.5], [0.62, 7.5], [0.9, 0], [1, 0]] },
       { id: 'crevice', name: 'Kelp Crevice', seg: at.crevArc, phi: 40, gate: 'auto', style: 'abyss', hw: 5, sh: 1 },
@@ -317,7 +330,7 @@
       { kind: 'eel', seg: at.eelRun, t: 0.2, d: -4, len: 24, w: 8, period: 3.2, phase: 0 },
       { kind: 'eel', seg: at.eelRun, t: 0.5, d: 4, len: 24, w: 8, period: 3.2, phase: 0.5 },
       { kind: 'eel', seg: at.eelRun, t: 0.8, d: -4, len: 24, w: 8, period: 3.2, phase: 0 },
-      { kind: 'serpent', seg: at.chaseRun, t: 0.05, seg1: at.climb, t1: 0.15, lead: 28, speed: 0.8 },
+      { kind: 'serpent', seg: at.chaseRun, t: 0.35, seg1: at.climb, t1: 0.15, lead: 28, speed: 0.8 },
     ],
     landmarks: [
       { kind: 'gantry', seg: at.start, t: 0 },
@@ -327,16 +340,15 @@
       { kind: 'sandcastle', seg: at.huts, t: 0.55, d: 30, s: 1 },
       { kind: 'lifeguard', seg: at.shore, t: 0.5, d: -20 },
       { kind: 'sandcastle', seg: at.crabRun, t: 0.5, d: 24, s: 0.8 },
-      { kind: 'keep', path: 'keep', u: 0.5 },
+      { kind: 'sandkeep', path: 'keep', u: 0.5 },
       { kind: 'volleynet', seg: at.court, t: 0.5, d: 20 },
       { kind: 'parasols', seg: at.court, t: 0, seg1: at.duneTop, t1: 1, every: 30, off: [14, 24], seed: 3 },
       { kind: 'lighthouse', seg: at.walkBend, t: 0.5, d: -60, far: true },
       { kind: 'pier', seg: at.pier, t: 0, seg1: at.pierEnd, t1: 1 },
-      { kind: 'ridegate', seg: at.pier, t: 0.05, look: 'pier', text: 'BIG BLUE PIER', sub: 'HOLD ON TO YOUR TOWEL' },
+      { kind: 'piergate', seg: at.pier, t: 0.05, text: 'BIG BLUE PIER', sub: 'HOLD ON TO YOUR TOWEL' },
       { kind: 'seagulls', seg: at.start, t: 0, seg1: at.pierEnd, t1: 1, n: 14, seed: 2 },
       // 2: Ocean Surface
-      { kind: 'seastack', seg: at.caveArc, t: 0.5, d: 0, path: 'cave' },
-      { kind: 'cave', path: 'cave', u: 0.5 },
+      { kind: 'seacave', path: 'cave', u: 0.5 },
       { kind: 'seastack', seg: at.swellBend, t: 0.5, d: -45, s: 0.8 },
       { kind: 'seastack', seg: at.dolphinRun, t: 0.6, d: 40, s: 1.2 },
       { kind: 'sailboat', seg: at.waveRun, t: 0.5, d: -70, far: true },

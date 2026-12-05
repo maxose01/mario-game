@@ -554,16 +554,28 @@ function poseKart(m, k, time, dt, io) {
   const fold = ag * ag * (3 - 2 * ag);
   const hover = fold * (0.24 + Math.sin(time * 5 + k.idx) * 0.05);
   g.position.set(k.x, k.y + lift + hover, k.z);
+  // on a loop's rail the kart stands on the loop (its own forward and normal), hovering along it
+  const onLoop = k.loop && k.loopF && k.loopU;
+  if (onLoop) g.position.set(k.x + k.loopU[0] * hover, k.y + k.loopU[1] * hover, k.z + k.loopU[2] * hover);
   // heading, then the road's pitch and roll under the kart (eased by the sim and level in the
   // air, where a glider banks into its turns instead), then spins about the kart's own up axis
   let pitch = k.slopePitch;
   if (pitch === undefined) pitch = k.onGround && k.loc ? Math.atan(k.loc.slope * Math.cos(k.head - Math.atan2(k.loc.tz, k.loc.tx))) : 0;
   m.glideBank = U.lerp(m.glideBank || 0, k.gliding ? (k.steer || 0) * 0.4 : 0, 1 - Math.exp(-5 * dt));
-  P.q.setFromAxisAngle(P.Y, -k.head);
-  P.r.setFromAxisAngle(P.Z, pitch || 0);
-  P.q.multiply(P.r);
-  P.r.setFromAxisAngle(P.X, (k.bank || 0) + m.glideBank);
-  P.q.multiply(P.r);
+  if (onLoop) {
+    P.f.fromArray(k.loopF);
+    P.n.fromArray(k.loopU);
+    P.f.addScaledVector(P.n, -P.f.dot(P.n)).normalize();
+    P.s.crossVectors(P.f, P.n);
+    P.m.makeBasis(P.f, P.n, P.s);
+    P.q.setFromRotationMatrix(P.m);
+  } else {
+    P.q.setFromAxisAngle(P.Y, -k.head);
+    P.r.setFromAxisAngle(P.Z, pitch || 0);
+    P.q.multiply(P.r);
+    P.r.setFromAxisAngle(P.X, (k.bank || 0) + m.glideBank);
+    P.q.multiply(P.r);
+  }
   // a spin-out, or the quick twirl of an anti-gravity spin boost (sbT runs 1 -> 0)
   let spin = k.spinT > 0 ? v.spin : 0;
   if (m.sbT > 0) {
@@ -616,7 +628,7 @@ function poseKart(m, k, time, dt, io) {
   }
   if (m.shadow) {
     const gy = k.loc ? k.track.groundY(k.loc) : -Infinity;
-    if (gy === -Infinity || k.falling || m.ghost || !(k.loc.excess < 1)) m.shadow.visible = false;
+    if (gy === -Infinity || k.falling || m.ghost || onLoop || !(k.loc.excess < 1)) m.shadow.visible = false;
     else {
       // lies on the road (banked or not) under the kart, fading as it rises
       m.shadow.visible = true;

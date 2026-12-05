@@ -29,6 +29,13 @@ const SKY_MOODS = {
   // (stars: a twinkling star dome with constellations, shooting stars and planets, which fades in as
   // the lap begins; backdrop elfland: floating islands with castles, toadstool villages and lit windows)
   dream: { sun: [-0.45, 0.8, -0.35], shade: '#2c2cc4', fill: '#8a8cff', glow: '#b6b8ff', backdrop: 'elfland', stars: true, trees: ['#b9a8ff', '#9a8aff', '#e8d8ff', '#ffe08a'], sunI: 1.15, hemiI: 1.05, cloud: '#c9c0ff' },
+  // Big Blue Dive (clouds: false = no clouds; under water there is a sky of water instead: bright
+  // overhead, dark below, and the sun a soft glow through it)
+  beach: { sun: [-0.4, 0.82, -0.4], shade: '#5a7ad8', fill: '#d8eaff', glow: '#fff0c0', backdrop: 'atolls', sunI: 2.1, hemiI: 0.85 },
+  ocean: { sun: [-0.4, 0.82, -0.4], shade: '#4a6ac8', fill: '#cfe6ff', glow: '#fff6d8', backdrop: 'atolls', sunI: 2.0, hemiI: 0.85 },
+  reef: { sun: [-0.3, 0.9, -0.3], shade: '#1d4f9c', fill: '#7fd6ff', glow: '#e8fbff', backdrop: 'reefwall', clouds: false, sunI: 1.35, hemiI: 1.0, fillI: 0.35 },
+  twilight: { sun: [-0.3, 0.9, -0.3], shade: '#0f2f66', fill: '#3f8ac8', glow: '#9fdcff', backdrop: 'none', clouds: false, sunI: 0.8, hemiI: 0.75, fillI: 0.25 },
+  abyss: { sun: [-0.3, 0.9, -0.3], shade: '#0a1840', fill: '#1a3a66', glow: '#0e2a4a', backdrop: 'none', clouds: false, sunI: 0.3, hemiI: 0.42, fillI: 0.15 },
 };
 
 const SKY_VERT = `
@@ -102,6 +109,10 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+// Backdrops that courses add (js/scenery): kind -> function (parts) called on the Sky3D, pushing
+// geometry for the ring (bake it with this.bake).
+const SKY_BACKDROPS = {};
+
 class Sky3D {
   constructor(world) {
     this.world = world;
@@ -153,7 +164,7 @@ class Sky3D {
         top: C(th.sky[0]), mid: C(th.sky[1]), low: C(th.sky[2]),
         haze: C(th.sky[2]).lerp(C(th.fog), 0.5), glow: C(mood.glow), under: C(mood.under || '#000000'), sun: C(th.sun),
         streak: C(mood.cloud || th.cloud || '#ffffff').lerp(C(th.sky[1]), 0.15),
-        fog: C(th.fog), fogNear: th.fogNear || 90, fogFar: th.fogFar || 520,
+        fog: C(th.fog), fogNear: th.fogNear || 90, fogFar: th.fogFar || 520, seaUnder: C(th.seaUnder || '#8fdcf0'),
         hemiSky: C(th.hemiSky), hemiGround: C(th.hemiGround), sunLight: C(th.sunLight), fill: C(mood.fill), shade: C(mood.shade),
         sunI: mood.sunI || 1.9, hemiI: mood.hemiI || 0.8, fillI: mood.fillI || 0.3,
         objs: [],
@@ -211,6 +222,8 @@ class Sky3D {
     mix(fog.color, 'fog');
     fog.near = U.lerp(A.fogNear, B.fogNear, w);
     fog.far = U.lerp(A.fogFar, B.fogFar, w);
+    if (this.def.themeFog) this.world.fogDist = [fog.near, fog.far];
+    if (this.world.seaMat) mix(this.world.seaMat.uniforms.uUnder.value, 'seaUnder'); // the surface seen from below
     // the distant clouds and backdrop of whichever lap is nearer
     const shown = this.sets[w < 0.5 ? a : b];
     for (const set of this.sets) for (const o of set.objs) o.visible = set === shown;
@@ -425,6 +438,7 @@ class Sky3D {
       this.far = new THREE.Group(); // follows the camera across the map at world height
       this.scene.add(this.far);
     }
+    if (mood.clouds === false) return;
     const cloudCol = mood.cloud || th.cloud || '#ffffff';
     const lowCol = mood.smoke || th.cloudShade || cloudCol;
     const glow = new THREE.Color(th.sky[1]).lerp(new THREE.Color(cloudCol), 0.4);
@@ -482,7 +496,8 @@ class Sky3D {
     else if (kind === 'icepeaks') this.icePeaks(parts);
     else if (kind === 'crags') this.lavaCrags(parts);
     else if (kind === 'elfland') this.elfIslands(parts);
-    else this.islands(parts);
+    else if (SKY_BACKDROPS[kind]) SKY_BACKDROPS[kind].call(this, parts);
+    else if (kind !== 'none') this.islands(parts);
     if (!parts.length) return;
     const mat = this.keep(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
     const m = new THREE.Mesh(this.keep(GK.merge(parts)), mat);

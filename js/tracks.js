@@ -147,4 +147,64 @@ const THEMES = {
     voidKind: 'clouds', cloud: '#ece6ff', cloudShade: '#8a7ad8', hill: 8, rim: 40,
     decor: ['moonflower', 'cloudpuff', 'cloudpuff', 'starpost', 'crystalspire'], ambient: 'stardust',
   },
+
+  // Big Blue Dive, one look per stretch (see the looks of js/courses/bluedive.js). The extras:
+  // voidKind 'sea' (the land is islands in the sea, or seamounts under it; the sea's surface lies at
+  // the course's water.surface), sea / seaDeep (the water seen from above), seaUnder (the surface
+  // seen from below), seabed, and headlight (how brightly the karts' lamps shine, 0..1).
+  // The beach: hot sun, pale sand, turquoise water.
+  beach: {
+    accent: '#ffd166',
+    sky: ['#2386e0', '#7fc8f4', '#fff0cc'], fog: '#cdeefa', fogNear: 120, fogFar: 700, sun: '#fffbe2',
+    hemiSky: '#fff6e2', hemiGround: '#c99a5e', sunLight: '#fff3d8',
+    road: '#ecd6a4', roadLine: '#ffffff', curb: ['#ff6b5a', '#ffffff'], shoulder: '#f4e0ae',
+    grass: '#f2dca2', grass2: '#e6c886', dirt: '#d8b678', rock: '#c39468', wall: '#f0d8a0', wallTop: '#fff0c8',
+    voidKind: 'sea', sea: '#2fc1df', seaDeep: '#1282c2', seaUnder: '#a6ecf8', seabed: '#b9a77a',
+    cloud: '#ffffff', cloudShade: '#d6ebfa', hill: 4, rim: 52, decorN: 1.3,
+    decor: ['beachpalm', 'beachpalm', 'beachpalm', 'shellpile', 'beachgrass', 'beachgrass', 'driftwood', 'beachrock'], ambient: 'spray',
+  },
+  // The open sea: deeper blue, a fresh wind, spray off the crests.
+  ocean: {
+    accent: '#7fe3ff',
+    sky: ['#1d6fd0', '#6db8ee', '#e6f6ff'], fog: '#bfe3f6', fogNear: 110, fogFar: 640, sun: '#fffbe8',
+    hemiSky: '#eaf6ff', hemiGround: '#2a6f9a', sunLight: '#fff6e6',
+    road: '#38b8e0', roadLine: '#ffffff', curb: ['#ff6b5a', '#ffffff'], shoulder: '#e9f8ff',
+    grass: '#d9cf9a', grass2: '#c7b97e', dirt: '#a8946a', rock: '#7a7468', wall: '#ff8a3d', wallTop: '#ffffff',
+    voidKind: 'sea', sea: '#24a6d8', seaDeep: '#0e5f9e', seaUnder: '#a6ecf8', seabed: '#9a8a6a',
+    cloud: '#ffffff', cloudShade: '#cfe4f4', hill: 3, rim: 26, decorN: 0.5,
+    decor: ['searockpile', 'searockpile', 'beachgrass', 'beachpalm'], ambient: 'spray',
+  },
+  // The coral reef: blue water lit from above, sunbeams, coral in every colour.
+  reef: {
+    accent: '#ff9ed2',
+    sky: ['#9fe6f4', '#2f9ccc', '#0b4f86'], fog: '#1f7fb8', fogNear: -50, fogFar: 210, sun: '#dff8ff',
+    hemiSky: '#bdeeff', hemiGround: '#17557e', sunLight: '#cdeeff',
+    road: '#e6d8b0', roadLine: '#ffffff', curb: ['#ff7fae', '#fff4e0'], shoulder: '#e9dcb4',
+    grass: '#e5d6aa', grass2: '#d4c08c', dirt: '#b9a378', rock: '#8a7a8a', wall: '#ff8fb8', wallTop: '#ffc2dc',
+    voidKind: 'sea', sea: '#24a6d8', seaDeep: '#0e5f9e', seaUnder: '#86d8ef', seabed: '#c8b88c',
+    cloud: '#2f9ccc', cloudShade: '#2f9ccc', hill: 6, rim: 44, decorN: 2.2,
+    decor: ['brain', 'fan', 'fan', 'staghorn', 'tubecoral', 'kelp', 'kelp', 'anemonebed', 'reefrock'], ambient: 'plankton',
+  },
+  // The twilight zone below the reef: deep blue, the last of the daylight, big shapes passing in it.
+  twilight: {
+    accent: '#7ff6ff',
+    sky: ['#2f86c0', '#0f4a80', '#04203f'], fog: '#0f4f86', fogNear: -20, fogFar: 170, sun: '#bfefff',
+    hemiSky: '#8fd0ff', hemiGround: '#0a2c4f', sunLight: '#9fd6ff',
+    road: '#7a8496', roadLine: '#7ff6ff', curb: ['#7ff6ff', '#203048'], shoulder: '#4a5468',
+    grass: '#4e5a6c', grass2: '#44505f', dirt: '#3c4452', rock: '#353c4a', wall: '#4a5262', wallTop: '#5a6478',
+    voidKind: 'sea', sea: '#24a6d8', seaDeep: '#0e5f9e', seaUnder: '#5a9ac0', seabed: '#3a4250',
+    cloud: '#0f4a80', cloudShade: '#0f4a80', hill: 9, rim: 40, decorN: 1.6, headlight: 0.5,
+    decor: ['tubeworms', 'glowrock', 'reefrock', 'seapen', 'blackrock', 'kelp', 'glowshrooms'], ambient: 'abyssal',
+  },
+  // The deep sea: nearly black water, glowing creatures, your own headlight.
+  abyss: {
+    accent: '#7ff6ff',
+    sky: ['#0a2a4a', '#061a33', '#020a18'], fog: '#04142a', fogNear: 6, fogFar: 125, sun: '#0a2a4a',
+    hemiSky: '#3a6ea0', hemiGround: '#04070f', sunLight: '#4a80b8',
+    road: '#5a6478', roadLine: '#7ff6ff', curb: ['#7ff6ff', '#203048'], shoulder: '#3a4458',
+    grass: '#3e4a5c', grass2: '#34404f', dirt: '#2c3442', rock: '#252c3a', wall: '#3a4252', wallTop: '#4a5468',
+    voidKind: 'sea', sea: '#24a6d8', seaDeep: '#0e5f9e', seaUnder: '#3a6a90', seabed: '#2a3240',
+    cloud: '#061a33', cloudShade: '#061a33', hill: 9, rim: 40, decorN: 1.6, headlight: 1,
+    decor: ['tubeworms', 'glowrock', 'glowrock', 'seapen', 'blackrock', 'blackrock', 'glowshrooms'], ambient: 'abyssal',
+  },
 };

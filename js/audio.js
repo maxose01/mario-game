@@ -173,6 +173,98 @@ const SONGS = {
     arpType: 'musicbox',
     arpVol: 0.15,
   },
+  // Big Blue Dive, one song per section, all on one tune (F major, then F minor in the deep).
+  // Sunny Beach: a calypso. A steel pan carries it over a skipping bass, a second pan strumming
+  // the off-beats and a shaker.
+  dive1: {
+    bpm: 132,
+    lead: 'C5 . F5 . A5 . G5 F5 | G5 . A5 - . F5 D5 . | Bb4 . D5 . F5 . A5 G5 | A5 - - . C6 . A5 . | Bb5 . A5 . G5 . F5 E5 | F5 . G5 - . A5 G5 . | E5 . G5 . C6 . Bb5 G5 | F5 - - - . . C5 .',
+    bass: 'F2 . . F2 C3 . F3 . | D2 . . D2 A2 . D3 . | Bb1 . . Bb1 F2 . Bb2 . | F2 . . F2 C3 . A2 . | G2 . . G2 D3 . G2 . | F2 . . F2 A2 . C3 . | C2 . . C2 G2 . Bb2 . | F2 . . F2 C3 . E2 .',
+    arp: '. A4 . C5 . A4 . C5 | . F4 . A4 . F4 . A4 | . D4 . F4 . D4 . F4 | . A4 . C5 . A4 . C5 | . Bb4 . D5 . Bb4 . D5 | . A4 . C5 . A4 . C5 | . E4 . Bb4 . E4 . G4 | . A4 . C5 . F4 . .',
+    drums: 'k.rs.krs',
+    fill: 'k.rsTTtt',
+    leadType: 'steeldrum',
+    leadVol: 0.6,
+    bassType: 'pluck',
+    bassVol: 0.72,
+    arpType: 'steeldrum',
+    arpVol: 0.16,
+    arpLen: 0.5,
+  },
+  // Ocean Surface: the same tune, faster and bolder: a pumping octave bass, strings swelling
+  // under it, a crash at the top of every turn.
+  dive2: {
+    bpm: 158,
+    lead: 'C5 . F5 . A5 . G5 F5 | G5 . A5 - . F5 D5 . | Bb4 . D5 . F5 . A5 G5 | A5 - - . C6 . A5 . | Bb5 . A5 . G5 . F5 E5 | F5 . G5 - . A5 G5 . | E5 . G5 . C6 . Bb5 G5 | F5 - - . A5 . C6 .',
+    bass: 'F2 F3 F2 F3 F2 F3 F2 F3 | D2 D3 D2 D3 D2 D3 D2 D3 | Bb1 Bb2 Bb1 Bb2 Bb1 Bb2 Bb1 Bb2 | F2 F3 F2 F3 F2 F3 A2 C3 | G2 G3 G2 G3 G2 G3 G2 G3 | F2 F3 F2 F3 F2 F3 F2 F3 | C2 C3 C2 C3 C2 C3 E2 G2 | F2 F3 F2 F3 C3 . E2 .',
+    arp: 'A4 - - - C5 - - - | A4 - - - F4 - - - | F4 - - - D4 - - - | C5 - - - A4 - - - | D5 - - - Bb4 - - - | C5 - - - A4 - - - | G4 - - - Bb4 - - - | A4 - - - C5 - - -',
+    drums: 'k.shk.sh',
+    fill: 'k.ssTTtt',
+    crash: true,
+    lead2: 0.25,
+    leadType: 'steeldrum',
+    leadVol: 0.56,
+    bassVol: 0.42,
+    arpType: 'pad',
+    arpVol: 0.13,
+  },
+  // Coral Reef: the tune heard through the water. Slow and dreamy, the pan muffled, a soft pad
+  // under it and droplets rippling up through the chords.
+  dive3: {
+    bpm: 104,
+    lead: 'C5 . F5 . A5 . G5 F5 | G5 . A5 - . F5 D5 . | Bb4 . D5 . F5 . A5 G5 | A5 - - . C6 . A5 . | Bb5 . A5 . G5 . F5 E5 | F5 . G5 - . A5 G5 . | E5 . G5 . C6 . Bb5 G5 | F5 - - - . . C5 .',
+    bass: 'F2 - - - - - - - | D2 - - - - - - - | Bb1 - - - - - - - | F2 - - - - - - - | G2 - - - - - - - | F2 - - - - - - - | C2 - - - - - - - | F2 - - - - - - -',
+    arp: 'F5 . A5 . C6 . A5 . | D5 . F5 . A5 . F5 . | D5 . F5 . Bb5 . F5 . | F5 . A5 . C6 . A5 . | G5 . Bb5 . D6 . Bb5 . | F5 . A5 . C6 . A5 . | E5 . G5 . Bb5 . G5 . | F5 . A5 . C6 . F6 .',
+    drums: 'b...p.b.',
+    drone: 'F2 C3',
+    droneVol: 0.07,
+    muffle: 1300,
+    leadType: 'steeldrum',
+    leadVol: 0.7,
+    leadVib: 0.008,
+    bassType: 'pad',
+    bassVol: 0.2,
+    arpType: 'drop',
+    arpVol: 0.2,
+  },
+  // Deep Sea: the tune again, gone into F minor: a breathy flute over a heartbeat bass and a low
+  // drone, cold glints of a music box high above. Something is down here.
+  dive4: {
+    bpm: 116,
+    lead: 'C5 . F5 . Ab5 . G5 F5 | G5 . Ab5 - . F5 Db5 . | Bb4 . Db5 . F5 . Ab5 G5 | Ab5 - - . C6 . Ab5 . | Bb5 . Ab5 . G5 . F5 E5 | F5 . G5 - . Ab5 G5 . | E5 . G5 . C6 . Bb5 G5 | F5 - - - . . . .',
+    bass: 'F2 . F2 . . . . . | Db2 . Db2 . . . . . | Bb1 . Bb1 . . . . . | F2 . F2 . . . . . | Bb1 . Bb1 . . . . . | F2 . F2 . . . . . | C2 . C2 . . . E2 . | F2 . F2 . . . C2 .',
+    arp: 'C7 . . . . . . . | . . . . Ab6 . . . | . . F6 . . . . . | . . . . . . Eb7 . | Db7 . . . . . . . | . . . . C7 . . . | . . G6 . . . . . | . . . . . . E6 .',
+    drums: 'b...b.t.',
+    fill: 'b.t.TtTt',
+    drone: 'F2 C3',
+    droneVol: 0.1,
+    muffle: 2600,
+    leadType: 'ney',
+    leadVol: 0.42,
+    bassType: 'pluck',
+    bassVol: 0.8,
+    arpType: 'musicbox',
+    arpVol: 0.1,
+  },
+  // The chase: the Leviathan is up. The tune flat out in F minor: a snarling square lead, a
+  // pumping octave bass, stabs on every off-beat and the drums going like a heartbeat in a panic.
+  dive5: {
+    bpm: 178,
+    lead: 'C5 . F5 . Ab5 . G5 F5 | G5 . Ab5 - . F5 Db5 . | Bb4 . Db5 . F5 . Ab5 G5 | Ab5 - - . C6 . Ab5 . | Bb5 . Ab5 . G5 . F5 E5 | F5 . G5 - . Ab5 G5 . | E5 . G5 . C6 . Db6 C6 | F6 - - . E6 . C6 .',
+    bass: 'F2 F3 F2 F3 F2 F3 F2 F3 | Db2 Db3 Db2 Db3 Db2 Db3 Db2 Db3 | Bb1 Bb2 Bb1 Bb2 Bb1 Bb2 Bb1 Bb2 | F2 F3 F2 F3 F2 F3 Ab2 C3 | Bb1 Bb2 Bb1 Bb2 Bb1 Bb2 Bb1 Bb2 | F2 F3 F2 F3 F2 F3 F2 F3 | C2 C3 C2 C3 C2 C3 E2 G2 | F2 F3 F2 F3 C2 C3 E2 C2',
+    arp: '. Ab4 . C5 . Ab4 . C5 | . Ab4 . Db5 . Ab4 . Db5 | . Bb4 . Db5 . Bb4 . Db5 | . Ab4 . C5 . Ab4 . C5 | . Bb4 . Db5 . Bb4 . Db5 | . Ab4 . C5 . Ab4 . C5 | . G4 . Bb4 . E5 . G5 | . Ab4 . C5 . G4 . E4',
+    drums: 'k.skk.sk',
+    fill: 'kkssTTtt',
+    crash: true,
+    lead2: 0.12,
+    leadType: 'square',
+    leadVol: 0.28,
+    leadVib: 0.01,
+    bassVol: 0.55,
+    arpType: 'steeldrum',
+    arpVol: 0.15,
+    arpLen: 0.45,
+  },
   results: {
     bpm: 120,
     lead: 'C5 . E5 . G5 . C6 . | B5 . G5 . D5 . G5 . | A5 . F5 . C5 . F5 . | G5 - - - C6 - - -',
@@ -319,6 +411,28 @@ const VOICES = {
       src.stop(when + dur + 0.05);
     }
   },
+  // a steel pan: a bright, bell-like strike that settles onto its note. The note, its octave and
+  // the twelfth ring on (the tuner's partials), a dull, inharmonic clang sounds at the hit, and
+  // the pitch dips a hair and rises into tune
+  steeldrum(c, dest, f, len, vol, when) {
+    const ring = U.clamp(len * 1.4, 0.35, 1.2);
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f * 0.985, when);
+    o.frequency.exponentialRampToValueAtTime(f, when + 0.03);
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(vol, when + 0.004);
+    g.gain.exponentialRampToValueAtTime(vol * 0.45, when + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + ring);
+    o.connect(g);
+    g.connect(dest);
+    o.start(when);
+    o.stop(when + ring + 0.03);
+    partial(c, dest, 'sine', f * 2, vol * 0.42, when, 0.003, ring * 0.6);
+    partial(c, dest, 'sine', f * 3.01, vol * 0.2, when, 0.002, ring * 0.32);
+    partial(c, dest, 'triangle', f * 4.13, vol * 0.08, when, 0.001, 0.07);
+    partial(c, dest, 'sine', f * 5.43, vol * 0.05, when, 0.001, 0.05);
+  },
   // a slow, warm pad: two detuned saws through a soft low-pass, fading in and out over len
   pad(c, dest, f, len, vol, when) {
     const flt = c.createBiquadFilter(), g = c.createGain();
@@ -371,6 +485,13 @@ const Sound = {
       this.sfxGain.connect(this.master);
       this.musicGain = this.ctx.createGain();
       this.musicGain.connect(this.master);
+      // the songs play through a low-pass that stays wide open unless a song asks to be heard
+      // through water (song.muffle, its cutoff in Hz)
+      this.musicFilter = this.ctx.createBiquadFilter();
+      this.musicFilter.type = 'lowpass';
+      this.musicFilter.frequency.value = 20000;
+      this.musicFilter.Q.value = 0.5;
+      this.musicFilter.connect(this.musicGain);
       const len = this.ctx.sampleRate;
       this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = this.noiseBuf.getChannelData(0);
@@ -527,6 +648,16 @@ const Sound = {
     this.step = 0;
     this.tempoMul = 1;
     this.nextTime = this.ctx.currentTime + 0.08;
+    this.setMuffle(this.song, this.nextTime);
+  },
+  // Sink the music under water (or bring it back up) as a song that asks for it comes in.
+  setMuffle(s, when) {
+    const f = this.musicFilter;
+    if (!f) return;
+    const want = (s && s.muffle) || 20000;
+    f.frequency.cancelScheduledValues(when);
+    f.frequency.setValueAtTime(f.frequency.value, when);
+    f.frequency.exponentialRampToValueAtTime(want, when + 0.6);
   },
   stopSong() {
     this.song = null;
@@ -547,6 +678,7 @@ const Sound = {
         this.queued = null;
         this.step = 0;
         this.tempoMul = 1;
+        this.setMuffle(this.song, this.nextTime);
       }
       const s = this.song;
       const stepDur = 60 / s.bpm / 2 / this.tempoMul;
@@ -562,7 +694,7 @@ const Sound = {
   },
   scheduleStep(s, step, t, dur) {
     const c = this.ctx;
-    const dest = this.musicGain;
+    const dest = this.musicFilter || this.musicGain;
     const L = s.leadSteps, B = s.bassSteps, A = s.arpSteps;
     const li = step % L.length, bi = step % B.length;
     const ln = L[li], bn = B[bi];
@@ -904,6 +1036,81 @@ const SFX = {
   },
   // off a mogul or a ramp lip (they come often, so barely there)
   launch: (s) => s.tone(240, 0.1, { type: 'triangle', slide: 430, vol: 0.035 }),
+  // ---- Big Blue Dive ----
+  // under the surface: a splash, then everything goes thick and the bubbles rush up past you
+  dive: (s) => {
+    s.noise(0.5, { filter: 'bandpass', freq: 2200, slide: 300, q: 0.7, vol: 0.26, attack: 0.01 });
+    s.tone(110, 0.7, { type: 'sine', slide: 40, vol: 0.3 });
+    s.noise(1.4, { filter: 'lowpass', freq: 600, slide: 160, vol: 0.2, attack: 0.08, delay: 0.1 });
+    for (let i = 0; i < 9; i++) s.tone(300 + Math.random() * 500, 0.09, { type: 'sine', slide: 900 + Math.random() * 600, vol: 0.06, delay: 0.25 + i * 0.07 + Math.random() * 0.04 });
+  },
+  // the Leviathan wakes: a long, low roar out of the deep, with the water rumbling round it
+  serpent: (s) => {
+    s.bend(2.2, { type: 'sawtooth', pitch: [[0, 55], [0.4, 82], [1.4, 70], [2.2, 38]], vib: 7, depth: 6, depthEnd: 12, cutoff: [[0, 300], [0.5, 900], [2.2, 200]], vol: 0.2, attack: 0.25, release: 0.9 });
+    s.bend(2.0, { type: 'square', pitch: [[0, 41], [0.5, 61], [2.0, 30]], cutoff: [[0, 200], [0.6, 500], [2.0, 120]], vol: 0.12, attack: 0.3, release: 0.8 });
+    s.noise(2.4, { filter: 'lowpass', freq: 240, slide: 90, vol: 0.3, attack: 0.3 });
+  },
+  // and goes back down
+  serpentdive: (s) => {
+    s.bend(1.4, { type: 'sawtooth', pitch: [[0, 70], [1.4, 32]], cutoff: [[0, 500], [1.4, 120]], vol: 0.12, attack: 0.1, release: 0.8 });
+    s.noise(1.6, { filter: 'lowpass', freq: 400, slide: 80, vol: 0.22, attack: 0.05 });
+  },
+  // its jaws snapping shut on you
+  chomp: (s) => {
+    s.noise(0.08, { filter: 'highpass', freq: 1800, vol: 0.3 });
+    s.tone(160, 0.25, { type: 'square', slide: 45, vol: 0.2 });
+    s.tone(90, 0.4, { type: 'sine', slide: 35, vol: 0.3, delay: 0.03 });
+  },
+  // a tentacle rearing and wobbling: a wet, wavering groan
+  tentaclewarn: (s) => {
+    s.bend(1.2, { type: 'triangle', pitch: [[0, 110], [0.6, 150], [1.2, 130]], vib: 6, depth: 25, vol: 0.12, attack: 0.08, release: 0.4 });
+    for (let i = 0; i < 4; i++) s.noise(0.12, { filter: 'bandpass', freq: 500 + i * 120, q: 3, vol: 0.06, delay: 0.15 + i * 0.25 });
+  },
+  // ...and the swipe across the road
+  tentacle: (s) => {
+    s.noise(0.45, { filter: 'bandpass', freq: 400, slide: 2400, q: 1.1, vol: 0.24, attack: 0.03 });
+    s.tone(140, 0.3, { type: 'sine', slide: 60, vol: 0.18, delay: 0.25 });
+  },
+  // a cannon's fuse fizzing
+  fuse: (s) => {
+    s.noise(1.2, { filter: 'highpass', freq: 4200, vol: 0.09, attack: 0.05 });
+    for (let i = 0; i < 7; i++) s.noise(0.03, { filter: 'bandpass', freq: 2600 + Math.random() * 2000, q: 2, vol: 0.07, delay: 0.1 + i * 0.15 + Math.random() * 0.05 });
+  },
+  // the cannon going off under water: a deep, smothered boom
+  cannon: (s) => {
+    s.tone(80, 0.7, { type: 'sine', slide: 30, vol: 0.4 });
+    s.noise(0.8, { filter: 'lowpass', freq: 700, slide: 120, vol: 0.32, attack: 0.005 });
+    for (let i = 0; i < 5; i++) s.tone(260 + Math.random() * 300, 0.1, { type: 'sine', slide: 800, vol: 0.05, delay: 0.2 + i * 0.09 });
+  },
+  // an eel's jolt: a crackling, buzzing zap
+  zap: (s) => {
+    s.bend(0.5, { type: 'sawtooth', pitch: [[0, 220], [0.5, 180]], vib: 55, depth: 90, cutoff: [[0, 4000], [0.5, 1500]], vol: 0.1, attack: 0.005, release: 0.2 });
+    for (let i = 0; i < 6; i++) s.noise(0.025, { filter: 'highpass', freq: 3000, vol: 0.12, delay: i * 0.06 + Math.random() * 0.03 });
+  },
+  // a jellyfish sting
+  sting: (s) => {
+    s.bend(0.4, { type: 'square', pitch: [[0, 1300], [0.4, 500]], vib: 40, depth: 120, cutoff: [[0, 3000], [0.4, 900]], vol: 0.08, release: 0.25 });
+    s.tone(420, 0.3, { type: 'sine', slide: 120, vol: 0.12 });
+  },
+  // caught by a whirlpool's pull: a low gurgle; thrown out of its eye: a swirling rush
+  whirlpull: (s) => {
+    s.noise(0.9, { filter: 'bandpass', freq: 300, slide: 700, q: 2, vol: 0.14, attack: 0.15 });
+    for (let i = 0; i < 4; i++) s.tone(140 + Math.random() * 80, 0.12, { type: 'sine', slide: 300, vol: 0.06, delay: 0.1 + i * 0.16 });
+  },
+  whirl: (s) => {
+    s.noise(0.8, { filter: 'bandpass', freq: 500, slide: 3200, q: 1.5, vol: 0.22, attack: 0.05 });
+    s.bend(0.7, { type: 'sine', pitch: [[0, 200], [0.7, 900]], vib: 9, depth: 60, vol: 0.08 });
+  },
+  // lifted by a column of bubbles: bloops all the way up
+  bubblelift: (s) => {
+    for (let i = 0; i < 10; i++) s.tone(260 + i * 60 + Math.random() * 120, 0.08, { type: 'sine', slide: 700 + i * 80, vol: 0.06, delay: i * 0.06 });
+  },
+  // onto a loop, and off it again
+  loop: (s) => {
+    s.noise(0.7, { filter: 'bandpass', freq: 600, slide: 2600, q: 1.2, vol: 0.12, attack: 0.1 });
+    s.tone(300, 0.6, { type: 'triangle', slide: 700, vol: 0.06, attack: 0.08 });
+  },
+  loopout: (s) => s.noise(0.4, { filter: 'bandpass', freq: 2000, slide: 700, q: 1.2, vol: 0.1, attack: 0.02 }),
 };
 
 // Continuous voices: an engine hum per local camera (a low sawtooth through a lowpass, pitched

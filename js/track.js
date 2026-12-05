@@ -751,6 +751,17 @@ class Track {
     out.slope = ((z.h * Math.PI) / crest) * Math.cos(Math.PI * u) * fade;
     return out;
   }
+  // How far a sea's swell and rolling waves lift the road (and whatever floats on it) at s along
+  // a path, right now (0 off the water). Item boxes, buoys and whirlpools ride it.
+  seaLift(path, s) {
+    if (!path || !path.zones) return 0;
+    let y = 0;
+    for (const z of path.zones) {
+      if ((z.kind !== 'wave' && z.kind !== 'swell') || s < z.s0 || s > z.s1) continue;
+      y += this.waveAt(z, s).y;
+    }
+    return y;
+  }
   // Extra ground slope (rise per unit along the road) that ramps and moguls add under a located
   // point, on top of the road's own slope. Used to pitch karts up a ramp.
   zoneSlope(loc) {

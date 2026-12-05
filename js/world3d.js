@@ -45,18 +45,21 @@ const SHOULDER_COL = { wood: 'dirt', rainbow: '#fff3c4', metal: '#46506a', water
 //   CURB_STYLES[style] = true            road styles that get striped curbs along the main road
 //   FLUSH_STYLES[style] = true           road styles whose shoulder starts at the road's edge, with no gap
 //   THEME_WALLS[themeKey] = lookName     the wall look a theme gives roads that name none
+//   ZONE_LOOKS['kind:look' | kind](p, z, padMat)  draws a zone its own way (return false: the usual)
 //   DECOR_PIECES[kind](rnd, seed, th)    a scenery piece for a theme's decor list (returns a geometry)
 //   LAMPS[themeKey](world)               {geo, glow, y, size, every}: the lamp post of a theme
 //   TUNNEL_LOOKS[look](p, ids, tu)       builds a {kind: 'tunnel', look} landmark over main-road samples ids
 //                                        (tu: {R(i) the tunnel's inner half-width, lm the spec}); the
 //                                        landmark's range is also kept free of wall and lamp posts
 const ROAD_TEXTURES = {};
+const ROAD_EMISSIVE = {}; // road styles that light themselves a little (style -> intensity), for dark places
 const CURB_STYLES = { road: true };
 const FLUSH_STYLES = {}; // road styles whose shoulder starts right at the road's edge (no gap between them)
 const THEME_WALLS = { meadow: 'hedge', snow: 'snow', lava: 'castle', alpine: 'snow' };
 const DECOR_PIECES = {};
 const LAMPS = {};
 const TUNNEL_LOOKS = {};
+const ZONE_LOOKS = {};
 
 // Wall looks: profile = [outward offset from the road edge, height] around the cross-section.
 const WALL_LOOKS = {
@@ -182,6 +185,126 @@ void main() {
   ${GLSL_FOG}
   #include <colorspace_fragment>
 }`;
+// The sea (a course with voidKind 'sea'). Waves on the road (wave and swell zones, track.waveAt)
+// roll along it with the race clock exactly as in the simulation: zone k is uWA[k] = (s0, s1, h,
+// speed) and uWB[k] = (0 swell | 1 wave, wavelength | spacing, crest length, 0). s along the road
+// comes in through uv.y (v = s / uVScale on road ribbons).
+const GLSL_SEA_WAVE = `
+uniform float uRace;
+uniform vec4 uWA[16];
+uniform vec4 uWB[16];
+uniform int uWN;
+float seaWave(float s) {
+  float y = 0.0;
+  for (int k = 0; k < 16; k++) {
+    if (k >= uWN) break;
+    vec4 a = uWA[k];
+    if (s < a.x || s > a.y) continue;
+    vec4 b = uWB[k];
+    float fade = clamp(min((s - a.x) / 8.0, (a.y - s) / 8.0), 0.0, 1.0);
+    float x = s - a.x - a.w * uRace;
+    if (b.x < 0.5) y += a.z * sin(6.2831853 * x / b.y) * fade;
+    else {
+      float m = mod(x, b.y);
+      if (m < b.z) y += a.z * sin(3.14159265 * m / b.z) * fade;
+    }
+  }
+  return y;
+}`;
+// The lane over the open sea: water from edge to edge, foam along both sides and on the crests,
+// riding the waves.
+const SEA_ROAD_VERT = `
+uniform float uVScale;
+varying vec2 vUv;
+varying vec3 vWorld;
+varying float vFogDepth;
+varying float vCrest;
+${GLSL_SEA_WAVE}
+void main() {
+  vUv = uv;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  float w = seaWave(uv.y * uVScale);
+  wp.y += w;
+  vCrest = w;
+  vWorld = wp.xyz;
+  vec4 mv = viewMatrix * wp;
+  vFogDepth = -mv.z;
+  gl_Position = projectionMatrix * mv;
+}`;
+const SEA_ROAD_FRAG = `
+uniform float uTime;
+uniform vec3 uShallow;
+uniform vec3 uDeep;
+uniform vec3 uFoam;
+uniform vec3 uSun;
+uniform vec3 fogColor;
+uniform float fogNear;
+uniform float fogFar;
+varying vec2 vUv;
+varying vec3 vWorld;
+varying float vFogDepth;
+varying float vCrest;
+${GLSL_NOISE}
+void main() {
+  vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+  if (n.y < 0.0) n = -n;
+  vec2 q = vWorld.xz * 0.16;
+  float n1 = wNoise(q * 1.3 + vec2(uTime * 0.21, -uTime * 0.13));
+  float n2 = wNoise(q * 3.1 - vec2(uTime * 0.17, uTime * 0.09));
+  float rip = n1 * 0.6 + n2 * 0.4;
+  vec3 col = mix(uDeep, uShallow, smoothstep(0.25, 0.85, rip));
+  // a paler racing lane down the middle, rows of white wake chevrons along it
+  float e = min(vUv.x, 1.0 - vUv.x);
+  col = mix(col, uShallow * 1.08, smoothstep(0.2, 0.3, e) * 0.35);
+  float v = vUv.y * 2.0 - abs(vUv.x - 0.5) * 1.4;
+  float chev = smoothstep(0.82, 0.9, fract(v)) * (1.0 - smoothstep(0.93, 0.99, fract(v))) * smoothstep(0.16, 0.26, e);
+  col = mix(col, uFoam, chev * 0.35);
+  // foam: along both edges, on the crests and in streaks
+  float foam = smoothstep(0.1, 0.0, e + (n2 - 0.5) * 0.06);
+  foam = max(foam, smoothstep(0.7, 1.5, vCrest) * (0.55 + 0.45 * n1));
+  foam = max(foam, smoothstep(0.7, 0.86, wNoise(vec2(q.x * 4.0, q.y * 1.2) + uTime * 0.3)) * 0.4);
+  col = mix(col, uFoam, clamp(foam, 0.0, 1.0));
+  // light on the swell: brighter on faces turned to the sun, a glint here and there
+  col *= 0.78 + 0.34 * max(0.0, dot(n, uSun));
+  col += smoothstep(0.9, 0.97, wNoise(q * 6.0 + uTime * 0.6)) * 0.3;
+  gl_FragColor = vec4(col, 1.0);
+  ${GLSL_FOG}
+  #include <colorspace_fragment>
+}`;
+// The surface of the sea seen from above (deep blue, ripples, glints) and from below (a bright,
+// rippling ceiling of light), and the seabed far under it.
+const SEA_FRAG = `
+uniform float uTime;
+uniform vec3 uShallow;
+uniform vec3 uDeep;
+uniform vec3 uFoam;
+uniform vec3 uUnder;
+uniform vec3 fogColor;
+uniform float fogNear;
+uniform float fogFar;
+varying vec2 vUv;
+varying vec3 vWorld;
+varying float vFogDepth;
+${GLSL_NOISE}
+void main() {
+  vec2 q = vWorld.xz * 0.05;
+  float n1 = wNoise(q * 1.7 + vec2(uTime * 0.05, uTime * 0.03));
+  float n2 = wNoise(q * 4.3 - vec2(uTime * 0.07, -uTime * 0.04));
+  float rip = n1 * 0.6 + n2 * 0.4;
+  vec3 col;
+  if (gl_FrontFacing) {
+    col = mix(uDeep, uShallow, smoothstep(0.3, 0.8, rip));
+    col = mix(col, uFoam, smoothstep(0.74, 0.86, wNoise(q * 7.0 + uTime * 0.12)) * 0.45);
+    col += smoothstep(0.92, 0.98, wNoise(q * 11.0 + uTime * 0.35)) * 0.35;
+  } else {
+    // from under the water: bright where the ripples gather the light
+    float c = abs(sin((n1 * 2.0 + n2) * 6.0 + uTime * 0.8));
+    col = uUnder * (0.8 + 0.25 * rip) + vec3(0.35, 0.42, 0.45) * smoothstep(0.85, 1.0, c);
+  }
+  gl_FragColor = vec4(col, 1.0);
+  ${GLSL_FOG}
+  #include <colorspace_fragment>
+}`;
 const GLOW_VERT = `
 attribute vec3 gPos;
 attribute vec4 gCol;
@@ -260,7 +383,12 @@ class World3D {
     this.theme = THEMES[this.def.theme];
     // a course may give each of its sections (laps) a theme of its own: the land, scenery, sky,
     // fog and light then change from lap to lap (themes[i] is lap i + 1's; multi = any differ)
-    this.themeKeys = track.sections.length ? track.sections.map((sec) => sec.theme || this.def.theme) : [this.def.theme];
+    // (or by stretches of road of its own, def.looks: [{theme}, {theme, seg, t}, ...], the first from
+    // the start: the look may then change mid-section, as on a dive under the sea, or come back)
+    const looks = this.def.looks;
+    this.lookLines = looks ? looks.map((l, n) => (n === 0 || l.seg === undefined ? -Infinity : track.segS(l.seg, l.t || 0))) : null;
+    if (looks) this.themeKeys = looks.map((l) => l.theme || this.def.theme);
+    else this.themeKeys = track.sections.length ? track.sections.map((sec) => sec.theme || this.def.theme) : [this.def.theme];
     this.themes = this.themeKeys.map((k) => THEMES[k] || this.theme);
     this.multi = this.themes.some((t) => t !== this.theme);
     this.scene = new THREE.Scene();
@@ -270,6 +398,7 @@ class World3D {
     this.bins = new Map(); // material + cell -> geometries waiting to be merged
     this.glows = []; // glow sprites waiting to be built
     this.uTime = { value: 0 }; // shared by the water, lava and glow shaders
+    this.uRace = { value: 0 }; // the race clock (waves on the road move with it, as in the simulation)
     this.uGlow = { value: 1 };
     this.texCache = {};
     this.matCache = {};
@@ -281,7 +410,10 @@ class World3D {
     this.tubeMat = this.keep(Clay3D.material({ vertexColors: true, wobble: 0.03, freq: 0.9 }));
     this.sheetMat = this.keep(Clay3D.material({ vertexColors: true, wobble: 0, side: THREE.DoubleSide }));
     this.neonMat = this.keep(new THREE.MeshBasicMaterial({ color: '#8ff6ff', fog: true }));
+    // unlit, in its own colours: things that glow by themselves (deep-sea creatures, lamps)
+    this.glowMat = this.keep(new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }));
     this.scene.fog = new THREE.Fog(th.fog, th.fogNear || 90, th.fogFar || 520);
+    if (this.def.themeFog) this.fogDist = [th.fogNear || 90, th.fogFar || 520];
     this.prepare();
     this.buildTerrain();
     // lights, sky dome, sun, clouds and distant scenery (js/sky3d.js)
@@ -293,6 +425,7 @@ class World3D {
     this.buildZones();
     this.buildLines();
     this.buildVoid();
+    this.buildLoops();
     this.buildDecor();
     this.buildTrackside();
     this.buildLandmarks();
@@ -424,9 +557,17 @@ class World3D {
     const T = this.track;
     return T.paths.map((p) => {
       const a = new Uint8Array(p.n);
-      if (this.multi) for (let i = 0; i < p.n; i++) a[i] = U.clamp(T.sectionAt(T.mainS(p, p.s[i])) - 1, 0, this.themes.length - 1);
+      if (this.multi) for (let i = 0; i < p.n; i++) a[i] = this.lookAt(T.mainS(p, p.s[i]));
       return a;
     });
+  }
+  // The look (index into this.themes) at s along the main road: its section's, or its stretch's.
+  lookAt(s) {
+    const L = this.lookLines;
+    if (!L) return U.clamp(this.track.sectionAt(s) - 1, 0, this.themes.length - 1);
+    let k = 0;
+    while (k + 1 < L.length && s >= L[k + 1]) k++;
+    return k;
   }
   // The theme of road sample i on path p.
   themeAt(p, i) {
@@ -437,10 +578,9 @@ class World3D {
   // position s along the main road.
   themeMix(s) {
     const T = this.track, n = this.themes.length;
-    let k = Math.max(0, T.sectionAt(s) - 1);
-    if (k >= n) k = n - 1;
+    const k = this.lookAt(s);
     for (let j = 0; j < n - 1; j++) {
-      const line = T.sections[j + 1].s;
+      const line = this.lookLines ? this.lookLines[j + 1] : T.sections[j + 1].s;
       if (Math.abs(s - line) < LAP_BLEND) return { a: j, b: j + 1, w: sstep(line - LAP_BLEND, line + LAP_BLEND, s) };
     }
     return { a: k, b: k, w: 0 };
@@ -462,8 +602,13 @@ class World3D {
         for (let k = -6; k <= 6; k++) c = Math.max(c, Math.abs(p.curv[p.wrap(i + k)]));
         corner[i] = c > 1 / 70 ? 1 : 0;
       }
-      return { gap, corner, lift, tunnel };
+      return { gap, corner, lift, tunnel, hide: new Uint8Array(p.n) };
     });
+    // the road under a loop (an S that carries race progress, never driven) is never drawn
+    for (const lp of T.loops || []) {
+      const p = T.main, hide = this.pinfo[0].hide;
+      for (let i = 0; i < p.n; i++) if (p.s[i] > lp.s0 + 0.01 && p.s[i] < lp.s1 - 0.01) hide[i] = 1;
+    }
     // tunnels in the rock or ice lift the land around them into a mountain over the cave
     this.tunnels = [];
     for (const lm of this.def.landmarks || []) {
@@ -499,7 +644,7 @@ class World3D {
   // between the bends, and slopes down to a forested valley floor.
   buildTerrain() {
     const T = this.track, th = this.theme, b = T.bounds, paths = T.paths;
-    const valley = this.valley, lava = th.voidKind === 'lava';
+    const valley = this.valley, lava = th.voidKind === 'lava', sea = th.voidKind === 'sea';
     let minY = Infinity, maxY = -Infinity, ng = 0;
     const off = [];
     for (const p of paths) {
@@ -521,7 +666,8 @@ class World3D {
         SI[g] = i;
       }
     }
-    const VOID = lava ? -4.5 : minY - 46;
+    // (under the sea the islands are seamounts rising from a sandy floor not far below the deepest road)
+    const VOID = lava ? -4.5 : sea ? minY - 30 : minY - 46;
     const valleyY = minY - 8;
     this.voidY = valley ? valleyY : VOID;
     this.valleyY = valleyY;
@@ -711,7 +857,7 @@ class World3D {
   // 1 void, 2 under a road) and g.E (distance beyond the nearest road's shoulders).
   terrainField(g, R) {
     const T = this.track, th = this.theme, paths = T.paths;
-    const valley = this.valley, lava = th.voidKind === 'lava';
+    const valley = this.valley, lava = th.voidKind === 'lava', sea = th.voidKind === 'sea';
     const { x0, z0, cell, nx, nz } = g, N = nx * nz;
     const { SX, SZ, SP, SI, off, VOID, valleyY, span } = R;
     // 1. road footprints: which road (the lowest, where two cross) covers each vertex
@@ -811,7 +957,8 @@ class World3D {
         const gap = info.gap[si];
         if (FP[k] >= 0) {
           // under a road
-          const bothDrop = p.wallL[si] === 0 && p.wallR[si] === 0;
+          // (at sea a deck - a pier, the lane over the waves - stands in the open water)
+          const bothDrop = (p.wallL[si] === 0 && p.wallR[si] === 0) || (sea && p.deck[si] === 1);
           if (!valley && (gap || bothDrop)) {
             H[k] = VOID;
             K[k] = 1;
@@ -827,6 +974,7 @@ class World3D {
         }
         let flag = beyond ? 1 : d > 0 ? p.wallR[si] : p.wallL[si];
         if (flag === 2) flag = 1;
+        if (sea && p.deck[si] === 1) flag = 0;
         const sideY = p.y[si] - Math.sign(d) * e * p.bank[si];
         let base = R.base(x, z);
         if (valley) {
@@ -1383,10 +1531,10 @@ class World3D {
         m.emissive = new THREE.Color('#5ff0ff');
         m.emissiveMap = this.metalGlowTex;
         m.emissiveIntensity = 1.1;
-      } else if (style === 'rainbow') {
+      } else if (style === 'rainbow' || ROAD_EMISSIVE[style]) {
         m.emissive = new THREE.Color('#ffffff');
         m.emissiveMap = tex;
-        m.emissiveIntensity = 0.25;
+        m.emissiveIntensity = ROAD_EMISSIVE[style] || 0.25;
       }
     }
     return (this.matCache[key] = m);
@@ -1397,12 +1545,12 @@ class World3D {
   // samples. Each run includes the next run's first sample so neighbouring runs meet.
   runs(p, key, maxLen = 120) {
     const out = [];
-    const gap = this.pinfo[p.index].gap;
+    const gap = this.pinfo[p.index].gap, hide = this.pinfo[p.index].hide;
     const total = p.closed ? p.n : p.n - 1;
     let cur = null;
     for (let i = 0; i < total; i++) {
       const j = p.wrap(i + 1);
-      if (gap[i] || gap[j]) {
+      if (gap[i] || gap[j] || hide[i] || hide[j]) {
         cur = null;
         continue;
       }
@@ -1506,6 +1654,11 @@ class World3D {
       for (const run of this.runs(p, (i) => p.style[i] + (this.multi ? '@' + this.themeIdx[p.index][i] : ''))) {
         const [style, ti] = run.key.split('@'), ids = run.ids;
         const rth = this.multi ? this.themes[+ti] : th; // this stretch's theme
+        if (style === 'sea') {
+          // the lane over the open sea: water from edge to edge that rides the waves (no shoulders)
+          this.put(this.ribbon(p, ids, (i) => -p.hw[i] - p.sh[i], (i) => p.hw[i] + p.sh[i], 0.07, { across: 8, uAcross: true, vScale: 12 }), this.seaRoadMat(main, rth), { cast: false, far: true, name: 'road' });
+          continue;
+        }
         const vScale = style === 'rainbow' ? 6 : 12;
         this.put(this.ribbon(p, ids, (i) => -p.hw[i], (i) => p.hw[i], main ? 0.07 : 0.05, { across: 4, uAcross: true, crown: style === 'water' ? 0 : 0.04, vScale }), this.roadMat(style), { cast: false, far: true, name: 'road' });
         // shoulders
@@ -1888,6 +2041,9 @@ class World3D {
     for (const p of T.paths) {
       for (const z of p.zones) {
         if (z.kind === 'gap') continue;
+        // a course's own looks for a zone kind ('kind:look' first, then 'kind'): false = draw the usual
+        const zl = ZONE_LOOKS[z.kind + ':' + (z.look || '')] || ZONE_LOOKS[z.kind];
+        if (zl && zl.call(this, p, z, padMat) !== false) continue;
         const a = (pt) => Math.max(z.d0, -pt.hw - pt.sh), b = (pt) => Math.min(z.d1, pt.hw + pt.sh);
         const s0 = z.s0, s1 = z.s1;
         if (z.kind === 'boost') {
@@ -1896,6 +2052,12 @@ class World3D {
           // v runs along the pad: re-base so chevrons point forward
           const uv = g.attributes.uv;
           for (let v = 0; v < uv.count; v++) uv.setY(v, -uv.getY(v));
+          if (!p.branch && p.style[p.indexAt((s0 + s1) / 2)] === 'sea') {
+            // a pad on the lane over the waves rides them (and wears no glow, which couldn't)
+            this.seaPadMat = this.seaPadMat || this.keep(this.waveMaterial(padMat.clone(), '-uv.y * 3.0'));
+            this.put(g, this.seaPadMat, { cast: false, name: 'boost' });
+            continue;
+          }
           this.put(g, look ? look.mat : padMat, { cast: false, name: 'boost' });
           this.put(this.strip(p, s0 - 1.5, s1 + 1.5, (pt) => a(pt) - 1.2, (pt) => b(pt) + 1.2, 0.16, { vNorm: true }), this.flatGlowMaterial(look ? look.spec.glow : '#ff9a3c', 0, true), { cast: false, receive: false });
           const c = p.point((s0 + s1) / 2, (z.d0 + z.d1) / 2);
@@ -1936,7 +2098,7 @@ class World3D {
       humpCol = SHOULDER_COL[p.style[i]] || rth.shoulder;
       if (humpCol === 'dirt') humpCol = rth.dirt;
     }
-    const cols = kind === 'glide' ? ['#3fd0ff', '#ffffff'] : kind === 'hump' ? [humpCol, U.shade(humpCol, -0.06)] : ['#58b4ff', '#fff6ea'];
+    const cols = z.cols ? z.cols : kind === 'glide' ? ['#3fd0ff', '#ffffff'] : kind === 'hump' ? [humpCol, U.shade(humpCol, -0.06)] : ['#58b4ff', '#fff6ea'];
     const cA = new THREE.Color(cols[0]), cB = new THREE.Color(cols[1]);
     const verts = [], cl = [], idx = [];
     const rows = Math.max(2, Math.ceil((z.s1 - z.s0) / 0.5));
@@ -2235,6 +2397,7 @@ class World3D {
   buildVoid() {
     const th = this.theme, b = this.track.bounds;
     const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+    if (th.voidKind === 'sea') return this.buildSea(cx, cz);
     if (th.voidKind === 'lava') {
       const geo = new THREE.PlaneGeometry(2400, 2400, 1, 1);
       geo.rotateX(-Math.PI / 2);
@@ -2304,6 +2467,146 @@ class World3D {
     }
   }
 
+  // ---------- the sea ----------
+  // The sea's surface at def.water.surface (seen from above and from below) out to the horizon,
+  // and the sandy seabed under the seamounts.
+  buildSea(cx, cz) {
+    const th = this.theme, W = this.def.water || {};
+    const y = W.surface !== undefined ? W.surface : -1;
+    this.seaY = y;
+    const geo = new THREE.PlaneGeometry(7000, 7000, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), {
+        uTime: this.uTime,
+        uWave: { value: 0 },
+        uShallow: { value: new THREE.Color(th.sea || '#2aa3d6') },
+        uDeep: { value: new THREE.Color(th.seaDeep || '#13609e') },
+        uFoam: { value: new THREE.Color('#f2fbff') },
+        uUnder: { value: new THREE.Color(th.seaUnder || '#8fdcf0') },
+      }),
+      vertexShader: WATER_VERT,
+      fragmentShader: SEA_FRAG,
+      side: THREE.DoubleSide,
+      fog: true,
+    });
+    this.seaMat = mat;
+    const m = new THREE.Mesh(geo, this.keep(mat));
+    m.position.set(cx, y, cz);
+    m.name = 'sea';
+    this.scene.add(m);
+    this.keep(geo);
+    const bed = new THREE.PlaneGeometry(7000, 7000, 1, 1);
+    bed.rotateX(-Math.PI / 2);
+    const bm = new THREE.Mesh(bed, this.keep(Clay3D.material({ color: th.seabed || '#9a8a6a', wobble: 0, rim: 0, bump: false, rough: 1 })));
+    bm.position.set(cx, this.voidY + 3, cz);
+    bm.receiveShadow = true;
+    bm.name = 'seabed';
+    this.scene.add(bm);
+    this.keep(bed);
+  }
+  // The material of the lane over the waves (wavy: the main road's, with the course's wave zones).
+  seaRoadMat(wavy, th = this.theme) {
+    const key = 'sea-road' + (wavy ? '-w' : '') + (th.sea || '');
+    if (this.matCache[key]) return this.matCache[key];
+    const mat = new THREE.ShaderMaterial({
+      uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), this.waveUniforms(wavy), {
+        uTime: this.uTime,
+        uVScale: { value: 12 },
+        uShallow: { value: new THREE.Color(th.sea || '#38b8e0') },
+        uDeep: { value: new THREE.Color(th.seaDeep || '#1a78b8') },
+        uFoam: { value: new THREE.Color('#ffffff') },
+        uSun: { value: this.sunDir ? this.sunDir.clone() : new THREE.Vector3(0, 1, 0) },
+      }),
+      vertexShader: SEA_ROAD_VERT,
+      fragmentShader: SEA_ROAD_FRAG,
+      fog: true,
+    });
+    return (this.matCache[key] = this.keep(mat));
+  }
+  // Uniforms for GLSL_SEA_WAVE: the main road's wave and swell zones (none unless wavy).
+  waveUniforms(wavy) {
+    const A = [], B = [];
+    if (wavy) {
+      for (const z of this.track.main.zones) {
+        if (z.kind !== 'wave' && z.kind !== 'swell') continue;
+        if (A.length >= 16) break;
+        A.push(new THREE.Vector4(z.s0, z.s1, z.h, z.c || 0));
+        B.push(z.kind === 'swell' ? new THREE.Vector4(0, z.wl || 30, 0, 0) : new THREE.Vector4(1, z.every || 26, z.crest || 9, 0));
+      }
+    }
+    const n = A.length;
+    while (A.length < 16) A.push(new THREE.Vector4(1, 0, 0, 0));
+    while (B.length < 16) B.push(new THREE.Vector4(0, 1, 1, 0));
+    return { uRace: this.uRace, uWA: { value: A }, uWB: { value: B }, uWN: { value: n } };
+  }
+  // Make a built-in material ride the waves of the main road like the lane (sv: GLSL for s along
+  // the road from the uv, e.g. 'uv.y * 12.0').
+  waveMaterial(mat, sv) {
+    const W = this.waveUniforms(true);
+    mat.onBeforeCompile = ((prev) => (sh) => {
+      if (prev) prev(sh);
+      Object.assign(sh.uniforms, W);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + GLSL_SEA_WAVE).replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += seaWave(' + sv + ');');
+    })(mat.onBeforeCompile);
+    mat.customProgramCacheKey = () => 'sea-wave-' + sv;
+    return mat;
+  }
+
+  // ---------- loops (js/loop.js) ----------
+  // Each loop's road: a ribbon on the loop's own frame in the road surface of the road before it,
+  // a lip along both edges with lights on it, and a clay underside, so it reads from in and out.
+  buildLoops() {
+    const T = this.track;
+    for (const lp of T.loops || []) {
+      const p = T.main, i0 = p.indexAt(lp.s0 - 1);
+      const style = p.style[i0], th = this.themeAt(p, i0);
+      const look = (this.def.loops && this.def.loops[lp.id]) || {};
+      const hw = lp.hw, u0 = -1, u1 = lp.length + 1;
+      const rows = Math.ceil((u1 - u0) / 0.5);
+      const f = {};
+      // a band across the loop at lateral offsets prof[k] = [d, h] (lifted h along the normal)
+      const band = (prof, o = {}) => {
+        const m = prof.length, pos = [], uvs = [], cols = [], idx = [];
+        const col = o.color ? new THREE.Color(o.color) : null;
+        for (let r = 0; r <= rows; r++) {
+          const u = u0 + ((u1 - u0) * r) / rows;
+          for (let k = 0; k < m; k++) {
+            lp.point(u, prof[k][0], prof[k][1], f);
+            pos.push(f.x, f.y, f.z);
+            uvs.push(o.across ? k / (m - 1) : prof[k][0] / 4, u / 12);
+            if (col) {
+              const w = (U.hash2(r, k, 7) - 0.5) * 0.06;
+              cols.push(col.r + w, col.g + w, col.b + w);
+            } else cols.push(1, 1, 1);
+          }
+          if (r > 0) {
+            const r0 = (r - 1) * m, r1 = r * m;
+            for (let k = 0; k < m - 1; k++) idx.push(r0 + k, r0 + k + 1, r1 + k, r0 + k + 1, r1 + k + 1, r1 + k);
+          }
+        }
+        return this.geo(pos, cols, idx, uvs);
+      };
+      const road = [];
+      for (let k = 0; k <= 4; k++) road.push([-hw + (2 * hw * k) / 4, 0.07]);
+      this.put(band(road, { across: true }), this.roadMat(style), { cast: false, far: true, name: 'loop' });
+      // the lips and the underside, one closed profile round the deck (drawn from both sides)
+      const lip = look.lip || th.wall, under = look.under || th.rock;
+      const e = hw + 0.55;
+      this.put(band([[hw, 0.05], [hw, 0.75], [e, 0.85], [e + 0.15, 0.2], [e, -0.4]], { color: lip }), this.sheetMat, { far: true, name: 'loop' });
+      this.put(band([[-e, -0.4], [-e - 0.15, 0.2], [-e, 0.85], [-hw, 0.75], [-hw, 0.05]], { color: lip }), this.sheetMat, { far: true, name: 'loop' });
+      this.put(band([[e, -0.4], [hw * 0.3, -0.62], [-hw * 0.3, -0.62], [-e, -0.4]], { color: under }), this.sheetMat, { far: true, name: 'loop' });
+      // lights along both lips
+      const glowCol = look.glow || th.accent || '#9ff6ff';
+      for (let u = 2; u < lp.length - 1; u += 4.5) {
+        for (const side of [-1, 1]) {
+          lp.point(u, side * (hw + 0.3), 0.95, f);
+          this.glow(f.x, f.y, f.z, 1.3, glowCol, 3);
+        }
+      }
+    }
+  }
+
   // ---------- scenery ----------
   // Decor pieces are built once per theme in a few variants and cloned around the land; forests
   // on a mountain are instanced.
@@ -2359,7 +2662,10 @@ class World3D {
         if (h === null) continue;
         const g = this.decorVariant(kind, Math.floor(r4 * 3), this.themeKeys[ti]);
         if (!g) continue;
-        this.stamp(g, x, h, z, rnd() * TAU, 0.8 + rnd() * 0.7, this.clayMat, { name: 'decor' });
+        const ry = rnd() * TAU, sc = 0.8 + rnd() * 0.7;
+        this.stamp(g, x, h, z, ry, sc, this.clayMat, { name: 'decor' });
+        // a piece may carry glowing parts of its own (geometry.userData.glow), drawn unlit
+        if (g.userData.glow) this.stamp(g.userData.glow, x, h, z, ry, sc, this.glowMat, { name: 'decor', cast: false });
       }
     }
   }
@@ -2883,7 +3189,7 @@ class World3D {
       for (let s = T.startS + 60; s < (T.p2p ? T.finishS - 20 : p.length - 20); s += (custom(s) && custom(s).every) || every) {
         side = -side;
         const i = p.indexAt(s);
-        if (info.gap[i] || p.ag[i]) continue;
+        if (info.gap[i] || info.hide[i] || p.ag[i]) continue;
         if ((side > 0 ? p.wallR[i] : p.wallL[i]) !== 1) continue;
         const ws = this.wallStyle(p, i);
         if (ws === 'tech' || ws === 'channel' || ws === 'rail') continue;
@@ -2918,6 +3224,15 @@ class World3D {
       }
       const make = LANDMARKS[lm.kind];
       if (!make) continue;
+      if (lm.loop !== undefined) {
+        // dressing round a loop ({loop: index}): built in the loop's frame (lm.rail is the LoopRail)
+        const lp = T.loops && T.loops[lm.loop];
+        if (!lp) continue;
+        const parts = [];
+        make.call(this, Object.assign({ rail: lp }, lm), lp.base[0], lp.base[1], lp.base[2], lp.head0, parts);
+        for (const g of parts) this.put(g, this.clayMat, { far: true, name: 'landmark' });
+        continue;
+      }
       let w;
       try {
         w = T.where(lm);
@@ -3189,15 +3504,17 @@ class World3D {
 
   update(time, race) {
     // the Edit Panel's Haze slider
-    const f = this.scene.fog;
+    // (a course with themeFog takes the reach from its looks: fogDist, set by Sky3D.applyLap)
+    const f = this.scene.fog, fd = this.fogDist || [90, 520];
     if (CFG.fog > 0.01) {
-      f.near = 90 / CFG.fog;
-      f.far = 520 / Math.sqrt(CFG.fog);
+      f.near = fd[0] / CFG.fog;
+      f.far = fd[1] / Math.sqrt(CFG.fog);
     } else {
       f.near = 5000;
       f.far = 6000;
     }
     this.uTime.value = time;
+    if (race) this.uRace.value = race.time;
     const g = CFG.glow !== undefined ? CFG.glow : 1;
     this.uGlow.value = g;
     for (const a of this.anims) a(time);

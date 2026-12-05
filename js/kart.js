@@ -81,6 +81,8 @@ class Kart {
   setPos(x, y, z, head) {
     this.x = x; this.y = y; this.z = z;
     this.head = head;
+    this.loop = null; // (a teleport or respawn never leaves a kart on a loop's rail)
+    this.underWater = undefined; // (nor splashes it: Race.watchWater starts afresh)
     this.vx = this.vz = this.vy = 0;
     this.vf = 0;
     this.onGround = true;

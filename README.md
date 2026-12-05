@@ -165,8 +165,8 @@ the TV's **game mode**: without it many TVs hold every picture back for a tenth 
 
 ## What's in it
 
-**Five courses**, each with a key-locked hidden route (the first four run from easiest to hardest;
-Fable Fair, the newest, is appended and is rated 3 of 4). The lobby cards
+**Six courses**, each with a key-locked hidden route (the first four run from easiest to hardest;
+Fable Fair and Big Blue Dive, the newest, are appended and are rated 3 and 4 of 4). The lobby cards
 show each course's difficulty (one to four pips), laps or sections, whether you've found its
 secret route, and its staff time once the course has one.
 
@@ -177,12 +177,20 @@ secret route, and its staff time once the course has one.
 | Magma Keep | laps · hard (1167 per lap) | King Mudlet's castle over a lava sea: the stomper hall inside the keep, boulders rolling across the rampart, fireballs leaping over a narrow lava bridge past a lava fall, fire bars, the **Tower Twist** (an anti-gravity hairpin around the great spire), lava geysers before the lava-pit jump and a fire-breathing King Mudlet statue | **Rainbow Bridge** arching over the lava lake |
 | Mount Wobble | point-to-point, 3 sections · hardest (a 4.1 km run) | One run from the summit to the valley. **Summit Drop**: jump out of a cargo plane onto the ice shelf, sweepers, a snowball gully, a cliff ledge, an anti-gravity spiral with bumpers and falling icicles in the ice cave, then a glider leap over the crevasse. **Wobble Dam**: across the top of the dam, then an anti-gravity water chute that doubles back down the canyon at its foot past the spillway waterfalls, a fork through the pine woods (the Woodcutter Trail has moles and boost pads) and a log bridge. **Ski Run**: slalom gates, skiers and a moving ski lift, then the bobsleigh run (a narrow ice channel of steeply banked curves, from the wooden start house past cheering grandstands to the finish arch), moguls and a giant anti-gravity ski jump that launches the gliders through boost rings to the log-cabin finish | **Frozen Falls** beside the reservoir |
 | Fable Fair | 3 different laps along one road · hard (a 3.6 km run) | A fairy-tale theme park in the clouds (original art and music, inspired by the fairy-tale forests and rides of Dutch parks), raced as one run in three laps that each have their own world, song and title card. **Lap 1, the Fairy-Tale Forest**: a dusk-lit enchanted wood of mossy trees, glowing toadstools and lantern posts; a gingerbread cottage beside a slalom of **candy pads** (a small boost each), a **talking tree** that chatters before it drops acorns on marked spots by the key, a **giant clog** the road runs through, the **sleeping castle** on its hill in the middle of the hairpin, and briar hedges across the chicanes that block half the road at a time. **Lap 2, the Desert Mirage**: a bazaar of striped stalls under a palace and a domed temple, then three rides: **Splash Canyon** (a river between sandstone cliffs, with water jets on the walls that gurgle for a second and then shove you sideways, all on one steady beat), the **Dune Dasher** rollercoaster (a wooden track on trestles whose hills and dips throw a fast kart into the air) and the **Flying Dutchman** (up the gangway and along a ghost ship's deck, off the bow and down a water chute into a pool with a huge splash). **Lap 3, the Dream Skyway**, the longest lap (about 1.6 km): a night flight through an elf realm, in the scenes of a dark ride (original elves, trolls, castles and music; the idea comes from the fairy-tale dark rides of Dutch parks). **Lantern Castles**: a bay of castles floating on islands under a sky of stars, ringed planets, constellations and shooting stars, with strings of paper lanterns across the road. Then a **castle gate hall** of banners, chandeliers and elf guards, into the **Elf Wood**: a glowing hedge-lined cobble path through giant dream trees, where elves dance in a ring round a glowing toadstool, toadstool houses light the way and **bouncy toadstools** knock you about. The **Moonflower Garden** has flower arches, a fountain and **falling stars** that hang high, tremble and drop on marked spots (they drop again on the **Star Stairs**, the climb up through the clouds). The **Star Tunnel** is a dome of nebulae and stars with gold boost rings; the anti-gravity **Stardust Spiral** winds round the sleeping Moon (in its nightcap) past star bumpers; a glider leap carries you over the **Milky Way** through more boost rings; after a castle courtyard comes **Troll Hollow**: trolls sit, sleep and wave by the road, one watches from a stone bridge over it, and more **pop out of their mounds** with a rumble (marked by a shaking mound first). The road then swoops down in an S to the Elf King's castle and the finish. Stardust pads (gold stars on violet) give a boost in every scene, and little moons roll across the home straight | **Rabbit Hole**, an earthen tunnel under the castle's hill (the key hangs by the talking tree) |
+| Big Blue Dive | point-to-point, 4 sections · hardest (a 3.6 km run) | From a sunny beach down to the bottom of the sea and back up, in one run of four sections that each have their own look, song (one tune for the whole run: calypso, a faster sea shanty, a muffled underwater dream, then dark and tense) and title card. **Sunny Beach**: palms, beach huts, sandcastles, a lifeguard tower and a lighthouse; **crabs** scuttle sideways across the road, **soft sand** holds you back, the **dark wet sand** by the waterline boosts you and **beach balls** bounce across the volleyball court. A long pier ends in a ramp out over the sea. **Ocean Surface**: a buoy-lined lane on the open sea that rides the swell like a jet ski; **rolling waves** come through (hop off a crest for a trick boost), buoys and sea rocks stand in the lane, **dolphins** leap over it and **whirlpools** drag you towards their eye. A giant curling wave throws you into the dive: a splash, a rush of bubbles, and the light turns blue. **Coral Reef**: under water everything floats (hops hang, falls are slow); coral, anemones, sunbeams, **fish schools** that sweep across the road and hide it, **jellyfish** that bob up (drive under) and sink (they sting), **bubble columns** that lift you, and the first loop, through a hollow coral arch. **Deep Sea**: a glass tunnel with sharks, mantas and a whale outside; then the dark seabed, darker the deeper it goes, lit by glowing creatures and your own headlight: narrow **trenches** (fall in and you are set back a little), an **anglerfish** whose lure lights a false road off the edge, **octopus tentacles** that rear and wobble before they swipe, timed **steam vents**, a sunken **pirate ship** whose cannons fizz and then fire slow cannonballs across the deck, **electric eels** that light up half the floor before they jolt it, and a giant **double loop** through a whale's ribcage. Then the **Leviathan** wakes behind you (the camera glances back as it rises, and a meter shows how close its jaws are) and chases you to a current that shoots you up and out of the sea to the finish | One per section: **Sandcastle Keep** on the beach (a key on the wet sand among the crabs opens it), **Smugglers' Cave** behind a sea stack, the **Bubble Shelf** over a crack in the reef (only the bubbles can lift you up to it, and a second key waits up there), and **Kelp Crevice** in the deep, past a sunken treasure chest (that second key opens it) |
 
 **Point-to-point runs.** Mount Wobble is raced once, top to bottom, through checkpoint arches
 that split it into sections. The HUD and the phones count sections instead of laps, and every
 section has its own song: when the human racer furthest down the mountain passes an arch, the
 music changes on the next beat (no final-lap speed-up here). The race starts with the whole
 field dropping out of a cargo plane on gliders.
+
+**Big Blue Dive** is a point-to-point run in four sections (like Mount Wobble, the HUD counts
+sections). Its look follows the water, not the sections: the sky, fog and light turn blue as
+you go under (the music sinks under water with it), lighter blue in the glass tunnel and black in
+the deep, where every kart switches on a headlight, and back to sunshine as you burst out at the
+end. Its two **loops** carry a kart round upside down (the camera turns over with it), and they
+hold a kart that lets go of the gas at half speed, so nobody hangs upside down.
 
 **Courses whose laps differ.** Fable Fair is a point-to-point run like Mount Wobble (the lobby
 card says "Point-to-point · 3 laps"): one continuous road from the start to a finish line far
@@ -202,11 +210,14 @@ banked, and some roads fork into two routes of similar length.
 **Moving hazards**: wandering Mudlets, stompers, fire bars and snowmen, plus rolling snowballs,
 boulders and little moons, sliding penguins, skiing critters, cows, moles that pop out of the
 ground, water and lava geysers, leaping fireballs, anti-gravity bumpers, falling icicles, slalom
-poles, and Fable Fair's thorn hedges, water jets, talking tree, bouncy toadstools, falling
-stars and the trolls that pop out of their mounds. The sneaky ones give themselves away first (a
+poles, Fable Fair's thorn hedges, water jets, talking tree, bouncy toadstools, falling
+stars and the trolls that pop out of their mounds, and Big Blue Dive's crabs, beach balls, buoys,
+dolphins, whirlpools, fish schools, jellyfish, octopus tentacles, steam vents, ship's cannons,
+electric eels and the Leviathan. The sneaky ones give themselves away first (a
 shaking mound, a bubbling geyser, a trembling icicle or star, a jet that gurgles for a second, a
-tree that talks and marks where its acorns will land), and star power bowls the critters and
-snowballs over.
+tree that talks and marks where its acorns will land, a ring of foam where a dolphin will come
+down, a tentacle that rears and wobbles, a fizzing fuse, a stripe of light along the floor before
+an eel's jolt), and star power bowls the critters and snowballs over.
 
 **Staff ghost.** Race alone with bots off and a translucent Staff Ghost drives the course at
 full pace (it touches nothing and takes no place). Courses can set a staff time per engine
@@ -318,7 +329,9 @@ js/tracks.js        the course format (documented), road styles and colour theme
 js/courses/*.js     one file per course, pure data (also raced by the Node tests)
 js/scenery/*.js     course-specific 3D landmark builders (Fable Fair has one per lap, plus its
                     road, wall, lamp and decor looks, its hazard models, and for the dream lap the
-                    elves, trolls, castles, gate hall and star tunnel)
+                    elves, trolls, castles, gate hall and star tunnel; Big Blue Dive has its
+                    looks, the beach and sea, the reef and deep, and its sea creatures)
+js/loop.js          loops: the rail a kart rides round upside down (pure)
 js/track.js         turtle-built roads (circuits or point-to-point runs with sections), banking,
                     anti-gravity, branches and forks, zones, rings, spatial queries (pure)
 js/kart.js          kart physics: grip, drifting, mini-turbos, air, gliders, anti-gravity,
@@ -342,10 +355,11 @@ js/net.js           local WebSocket and online WebRTC transports
 js/screens.js       menu screens
 js/icons.js         2D clay icons (items, racers, parts) for the HUD and the phone
 js/clay.js          2D claymation drawing toolkit (from Super Clay Isles)
-js/audio.js         synthesized music (a song per world, one per Mount Wobble section and
-                    Fable Fair lap: waltz bars, quarter-tone notes, music-box, oud, ney and
-                    other instrument voices, darbuka drums), sound effects, engine hum, glider
-                    wind and the cargo plane's drone
+js/audio.js         synthesized music (a song per world, one per Mount Wobble section, Fable
+                    Fair lap and Big Blue Dive section, plus its chase: waltz bars, quarter-tone
+                    notes, music-box, oud, ney, steel pan and other instrument voices, darbuka
+                    drums, a low-pass for music heard under water), sound effects, engine hum,
+                    glider wind and the cargo plane's drone
 js/input.js         keyboard, gamepad and touch input, menu navigation
 js/editpanel.js     Edit Panel
 js/monitor.js       race health monitor: the input watchdog's log, stuck and bad-number checks,
@@ -390,7 +404,17 @@ npm run test:e2e     # big screen + two phones in Chromium (needs Playwright)
   drop on a kart under it, the Dream Skyway must be the longest lap and the road must never
   come within 40 units of itself, the Rabbit Hole must meet the road level, bots must steer
   round hedges and on past the tunnel's mouth, no bot may be held up for long on any course,
-  and every song must be well-formed (Desert Mirage must play the Puffball Circuit tune). Then the haptics: brake judder, quiet tarmac and ice against off-road, kerbs and planks, moguls, wall
+  and every song must be well-formed (Desert Mirage must play the Puffball Circuit tune). Big Blue
+  Dive gets its own too: every bot must drive round both loops, and a kart must be carried round
+  each one upside down (even crawling in with the gas off) and out onto the road beyond; a hop
+  must float about twice as long under water; the swell must lift and lower the ocean lane and a
+  hop off a wave crest earn a trick boost; soft sand must slow a kart and wet sand boost it; the
+  bubbles must carry a kart onto the Bubble Shelf, and the shelf must be quicker than the road;
+  each sea hazard must hit a kart, with its warning long enough to read (a tentacle wobbles for
+  over a second before it swipes, a fuse fizzes for over a second, an eel jolts only its half of
+  the road and a hop clears it); a fall into a trench must set you back on the road behind; the
+  Leviathan must never catch a kart at full throttle but catch one that stops; and the current
+  must leap you out of the sea. Then the haptics: brake judder, quiet tarmac and ice against off-road, kerbs and planks, moguls, wall
   hits by impact, bumps on both phones, the revving engine, nearby stompers, and a vibration
   pattern on the phone for every jolt the big screen can send. And every race ends: the finish
   window after the first human is home, the time cap with nobody home, and the rescue cloud
@@ -408,9 +432,11 @@ npm run test:e2e     # big screen + two phones in Chromium (needs Playwright)
   shadows second, gives nothing back while somebody steers and leaves a 50 Hz screen alone,
   that a small drag of the wheel steers gently (more with the Direct feel), and that a slow
   drag reaches the big screen in small steps as the finger moves. Then it picks Mount Wobble from the leader's phone
-  (all five courses listed, laps disabled), starts the run and checks the phone's HUD counts
+  (all six courses listed, laps disabled), starts the run and checks the phone's HUD counts
   the sections and the music follows them. It does the same on Fable Fair, where the sections
-  are laps: each has its own song and title card, and the last says FINAL LAP. On the phone it also checks the Y button throws the
+  are laps: each has its own song and title card, and the last says FINAL LAP. On Big Blue Dive
+  it follows all four sections the same way, drives the double loop (the camera must turn upside
+  down with the kart) and wakes the Leviathan (a warning card, and the chase song cuts in). On the phone it also checks the Y button throws the
   item backwards, key presses click, a wall hit jolts and braking judders the vibration motor,
   and Haptics Off keeps it still. For when things go wrong it pauses from a phone that isn't
   the leader (every phone shows the pause menu, only the leader's has Restart and Quit) and

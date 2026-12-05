@@ -1,6 +1,7 @@
 // End-to-end party test: starts the real server, opens the big screen and two emulated phones in
 // headless Chromium, and plays a party race with real phone input over the WebSocket relay, then
-// starts the point-to-point mountain run and follows its sections on the phone.
+// starts the point-to-point runs (the mountain, Fable Fair, Big Blue Dive) and follows their
+// sections on the phone.
 //
 //   npm run test:e2e
 //   node tests/e2e.mjs [--shots dir]
@@ -619,11 +620,11 @@ try {
 
   // ---- the point-to-point mountain run ----
   const cards = await host.evaluate(() => [...document.querySelectorAll('#trackPick .track-b')].map((b) => ({ id: b.dataset.track, pips: b.querySelectorAll('.pips b.on').length, text: b.textContent })));
-  check('lobby lists all five courses', cards.map((c) => c.id).join() === 'meadow,sherbet,magma,mount,fablefair', cards.map((c) => c.id).join());
-  check('course cards show difficulty, and laps or sections', cards.map((c) => c.pips).join() === '1,2,3,4,3' && /\d laps?/.test(cards[0].text) && /Point-to-point/.test(cards[3].text) && /3 sections/.test(cards[3].text) && /Point-to-point/.test(cards[4].text) && /3 laps/.test(cards[4].text), cards.map((c) => c.text).join(' | '));
-  check('leader phone lists all five courses', (await ana.locator('#tracks button').count()) === 5);
+  check('lobby lists all six courses', cards.map((c) => c.id).join() === 'meadow,sherbet,magma,mount,fablefair,bluedive', cards.map((c) => c.id).join());
+  check('course cards show difficulty, and laps or sections', cards.map((c) => c.pips).join() === '1,2,3,4,3,4' && /\d laps?/.test(cards[0].text) && /Point-to-point/.test(cards[3].text) && /3 sections/.test(cards[3].text) && /Point-to-point/.test(cards[4].text) && /3 laps/.test(cards[4].text) && /Point-to-point/.test(cards[5].text) && /4 sections/.test(cards[5].text), cards.map((c) => c.text).join(' | '));
+  check('leader phone lists all six courses', (await ana.locator('#tracks button').count()) === 6);
   const phoneKinds = await ana.evaluate(() => [...document.querySelectorAll('#tracks button')].map((b) => b.textContent));
-  check('the phone list calls both runs point-to-point: 3 sections on the mountain, 3 laps on Fable Fair', /Point-to-point · 3 sections/.test(phoneKinds[3]) && /Point-to-point · 3 laps/.test(phoneKinds[4]), phoneKinds.join(' | '));
+  check('the phone list calls the runs point-to-point: 3 sections on the mountain, 3 laps on Fable Fair, 4 sections on the dive', /Point-to-point · 3 sections/.test(phoneKinds[3]) && /Point-to-point · 3 laps/.test(phoneKinds[4]) && /Point-to-point · 4 sections/.test(phoneKinds[5]), phoneKinds.join(' | '));
   await ana.click('#tracks button:has-text("Mount Wobble")');
   await host.waitForFunction(() => Party.settings.track === 'mount', null, { timeout: 5000 });
   await ana.waitForFunction(() => [...document.querySelectorAll('#sLaps button')].every((b) => b.disabled), null, { timeout: 5000 }).catch(() => {});
@@ -680,6 +681,80 @@ try {
   const lap3 = await host.evaluate(() => ({ music: App.music, cards: [...App.view.banners.values()].map((b) => `${b.text}/${b.sub}`) }));
   check('Fable Fair: the last lap has its own song and a FINAL LAP card', (await ana.textContent('#hLap')) === 'Lap 3/3' && lap3.music === 'fable3' && lap3.cards.includes('FINAL LAP!/DREAM SKYWAY'), JSON.stringify(lap3));
   await shot(host, 'fablefair-lap3');
+  await host.keyboard.press('Escape');
+  await host.waitForSelector('#scr-pause:not([hidden])', { timeout: 10000 });
+  await host.click('#pauseQuit');
+  await host.waitForFunction(() => App.screen === 'lobby', null, { timeout: 10000 });
+
+  // ---- Big Blue Dive: four sections, each with its own song and title card, a loop, the chase ----
+  await ana.click('#tracks button:has-text("Big Blue Dive")');
+  await host.waitForFunction(() => Party.settings.track === 'bluedive', null, { timeout: 5000 });
+  await ana.click('#leadStart');
+  await host.waitForFunction(() => App.screen === 'race' && App.race && App.race.track.id === 'bluedive', null, { timeout: 30000 });
+  await host.evaluate(() => {
+    const r = App.race;
+    while (r.state !== 'race') {
+      Party.readControls();
+      App.applyControls();
+      r.update(1 / 60);
+    }
+  });
+  await ana.waitForFunction(() => document.getElementById('hLap').textContent === 'Section 1/4', null, { timeout: 30000 }).catch(() => {});
+  check('Big Blue Dive: one run in four sections, the beach plays the steel pan', (await ana.textContent('#hLap')) === 'Section 1/4' && (await host.evaluate(() => App.race.p2p && App.race.sections.length === 4 && App.music === 'dive1')), await ana.textContent('#hLap'));
+  const diveSecs = [
+    ['Section 2/4', 'dive2', 'SECTION 2/OCEAN SURFACE'],
+    ['Section 3/4', 'dive3', 'SECTION 3/CORAL REEF'],
+    ['Section 4/4', 'dive4', 'FINAL SECTION!/DEEP SEA'],
+  ];
+  for (const [hud, song, card] of diveSecs) {
+    await host.evaluate(() => EditPanel.skip());
+    await ana.waitForFunction((t) => document.getElementById('hLap').textContent === t, hud, { timeout: 30000 }).catch(() => {});
+    await wait(400);
+    const got = await host.evaluate(() => ({ music: App.music, cards: [...App.view.banners.values()].map((b) => `${b.text}/${b.sub}`) }));
+    check(`Big Blue Dive: ${hud.toLowerCase()} has its own song and title card`, (await ana.textContent('#hLap')) === hud && got.music === song && got.cards.includes(card), JSON.stringify(got));
+  }
+  await shot(host, 'bluedive-deep');
+  // the double loop through the whale's ribs: onto the rail, upside down (camera and all), out again
+  await host.evaluate(() => {
+    const r = App.race, k = r.humans[0], lp = r.track.loops[1], p = r.track.main.point(lp.s0 - 8, 0);
+    const was = k.lastMainS;
+    k.setPos(p.x, p.y + 0.05, p.z, p.head);
+    k.lastMainS = was;
+    k.teleported = true;
+    k.vx = Math.cos(p.head) * 24;
+    k.vz = Math.sin(p.head) * 24;
+    window.__loop = { on: false, flipped: false };
+    const tick = () => {
+      if (App.race !== r) return;
+      if (k.loop) window.__loop.on = true;
+      if (k.loop && App.view.views[0].cam.up.y < -0.5) window.__loop.flipped = true;
+      requestAnimationFrame(tick);
+    };
+    tick();
+  });
+  // (nobody holds the gas, so it crawls round at half speed, and a slow headless renderer slows
+  // the race clock down too: give it time)
+  await host.waitForFunction(() => window.__loop.on && !App.race.humans[0].loop, null, { timeout: 60000 }).catch(() => {});
+  const loopRun = await host.evaluate(() => {
+    const k = App.race.humans[0];
+    return { ...window.__loop, past: k.lastMainS > App.race.track.loops[1].s1 - 1, onLoop: !!k.loop, lu: k.loop ? Math.round(k.lu) : null, raceTime: +App.race.raceTime.toFixed(1) };
+  });
+  check('Big Blue Dive: the double loop is driven upside down, the camera turning over with the kart, and left again', loopRun.on && loopRun.flipped && loopRun.past && !loopRun.onLoop, JSON.stringify(loopRun));
+  // the chase: the Leviathan wakes behind the player, with a warning and the chase song
+  await host.evaluate(() => {
+    const r = App.race, k = r.humans[0], sv = r.items.hazards.find((h) => h.kind === 'serpent'), p = r.track.main.point(sv.s + 3, 0);
+    const was = k.lastMainS;
+    k.setPos(p.x, p.y + 0.05, p.z, p.head);
+    k.lastMainS = was;
+    k.teleported = true;
+    k.vx = Math.cos(p.head) * 20;
+    k.vz = Math.sin(p.head) * 20;
+  });
+  await host.waitForFunction(() => App.race.items.hazards.some((h) => h.kind === 'serpent' && h.mode === 'chase'), null, { timeout: 10000 }).catch(() => {});
+  await wait(600);
+  const chase = await host.evaluate(() => ({ mode: App.race.items.hazards.find((h) => h.kind === 'serpent').mode, music: App.music, cards: [...App.view.banners.values()].map((b) => b.text) }));
+  check('Big Blue Dive: the Leviathan wakes behind the player, with a warning, and the chase song cuts in', chase.mode === 'chase' && chase.music === 'dive5' && chase.cards.includes("IT'S AWAKE!"), JSON.stringify(chase));
+  await shot(host, 'bluedive-chase');
   await host.keyboard.press('Escape');
   await host.waitForSelector('#scr-pause:not([hidden])', { timeout: 10000 });
   await host.click('#pauseQuit');

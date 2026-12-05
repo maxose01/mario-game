@@ -644,7 +644,17 @@ const App = {
     for (const h of race.humans) if (!lead || h.totalS > lead.totalS) lead = h;
     const n = lead ? lead.section || T.sectionAt(T.startS + lead.totalS) : 1;
     const sec = secs[U.clamp(n, 1, secs.length) - 1];
+    // a chase at the end of the run (def.chaseMusic): its song from the moment the beast wakes
+    // behind a player until the finish
+    if (T.def.chaseMusic && this.chaseStarted(lead)) return T.def.chaseMusic;
     return (sec && sec.music) || T.def.music;
+  },
+  // Has the lead human reached the point where the chaser (a serpent hazard) wakes?
+  chaseStarted(lead) {
+    if (!lead || !lead.loc) return false;
+    const sv = this.race.items.hazards.find((h) => h.kind === 'serpent');
+    if (!sv) return false;
+    return sv.mode === 'chase' || lead.lastMainS >= sv.s;
   },
 
   // Sounds, haptics and save-worthy moments from the race. Effects play for the humans' own
@@ -682,7 +692,7 @@ const App = {
           if (mine && ['banana', 'green', 'red', 'bomb'].includes(e.a)) Sound.play('throw');
           break;
         case 'hit':
-          if (mine) Sound.play(e.a === 'banana' || e.a === 'penguin' || e.a === 'skier' ? 'slip' : 'hit');
+          if (mine) Sound.play(e.a === 'banana' || e.a === 'penguin' || e.a === 'skier' ? 'slip' : e.a === 'jelly' ? 'sting' : e.a === 'zap' ? 'zap' : 'hit');
           break;
         case 'squish':
           if (mine) Sound.play('squish');
@@ -789,6 +799,39 @@ const App = {
         case 'bigsplash':
           if (mine || this.near(k, 40)) Sound.play('bigsplash');
           break;
+        case 'dive':
+          if (mine) Sound.play('dive');
+          break;
+        // the deep sea's creatures (each for whoever is near enough to see it coming)
+        case 'serpent':
+          if (mine || this.near(k, 80)) Sound.play('serpent');
+          break;
+        case 'serpentdive':
+          if (this.near(e.a, 80)) Sound.play('serpentdive');
+          break;
+        case 'chomp':
+          if (mine || this.near(k, 40)) Sound.play('chomp');
+          break;
+        case 'tentaclewarn':
+        case 'tentacle':
+        case 'fuse':
+        case 'cannon':
+        case 'zap':
+          if (this.near(e.a, e.type === 'cannon' ? 60 : 40)) Sound.play(e.type);
+          break;
+        case 'cannonhit':
+          if (mine) Sound.play('hit');
+          break;
+        case 'whirl':
+        case 'whirlpull':
+        case 'bubblelift':
+        case 'loop':
+        case 'loopout':
+          if (mine) Sound.play(e.type);
+          break;
+        case 'breach':
+          if (mine) Sound.play('bigsplash');
+          break;
         case 'acorn':
           if (this.near(e.a, 45)) Sound.play('acorn');
           break;
@@ -835,7 +878,9 @@ const App = {
     let music = this.raceMusic();
     if (race.humans.some((h) => h.starT > 0)) music = 'star';
     this.music = music;
-    if (Sound.songName !== music || Sound.queued) Sound.playSong(music, music !== 'star' && Sound.songName !== 'star');
+    // (the star song, and a chase, cut in at once; a new section's song waits for the bar line)
+    const now = music === 'star' || Sound.songName === 'star' || music === race.track.def.chaseMusic;
+    if (Sound.songName !== music || Sound.queued) Sound.playSong(music, !now);
   },
 
   showResults() {

@@ -134,6 +134,8 @@ class HapticTracker {
       case 'bubblelift':
       case 'loop':
         return this.shot('launch', 0.35); // lifted by bubbles, or onto a loop
+      case 'dive':
+      case 'breach':
       case 'bigsplash':
         return this.shot('land', U.clamp((e.a - 8) / 20 + 0.45, 0.45, 1)); // into the pool at the foot of a plunge
       case 'squash':

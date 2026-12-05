@@ -143,6 +143,7 @@ class Race {
       k.prevCtl.item = k.ctl.item;
       if (press && this.state === 'race') this.items.use(k);
       k.update(dt);
+      if (this.track.water) this.watchWater(k);
     }
     this.collideKarts();
     this.items.update(dt);
@@ -151,6 +152,18 @@ class Race {
     this.rank();
     this.rubberBand();
     if (this.state === 'race') this.checkDone(dt);
+  }
+
+  // A course with a sea to dive into (def.water): a splash as a kart goes under its surface
+  // ('dive') and another as it bursts back out ('breach'). For show only; a little either side of
+  // the level (so bobbing on the swell at the waterline doesn't fire them), never on a respawn.
+  watchWater(k) {
+    const lvl = this.track.water.level;
+    const under = k.y < lvl - 0.4 ? true : k.y > lvl + 0.4 ? false : k.underWater;
+    if (k.underWater !== undefined && under !== k.underWater && !k.falling && k.lastWaterT !== undefined && this.time - k.lastWaterT < 0.25)
+      this.emit(under ? 'dive' : 'breach', k, Math.hypot(k.vx, k.vz));
+    k.underWater = under;
+    k.lastWaterT = k.falling ? undefined : this.time;
   }
 
   // Rocket start: hit the gas as the "1" shows. Too early and the engine floods.

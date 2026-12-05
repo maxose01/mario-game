@@ -380,7 +380,7 @@ class RaceFX {
       const sc = this.boxScale[i] < 0.02 ? 0.0001 : U.easeOutBack(Math.min(1, this.boxScale[i]));
       e.set(b.spin * 0.7, b.spin, b.spin * 0.4);
       q.setFromEuler(e);
-      p.set(b.x, b.y + 1.25 + Math.sin(time * 2 + i) * 0.15, b.z);
+      p.set(b.x, this.race.items.boxY(b) + 1.25 + Math.sin(time * 2 + i) * 0.15, b.z);
       s.set(sc, sc, sc);
       m.compose(p, q, s);
       this.boxMesh.setMatrixAt(i, m);
@@ -661,6 +661,7 @@ class RaceFX {
   // The theme of the lap a kart is in (the world's, on a course with one theme).
   kartTheme(k) {
     const w = this.world;
+    if (w.lookLines) return w.themes[w.lookAt(k.lastMainS)];
     return w.multi ? w.themes[U.clamp((k.section || 1) - 1, 0, w.themes.length - 1)] : w.theme;
   }
 
@@ -913,6 +914,15 @@ class RaceFX {
         if (k.loc && k.loc.path && k.loc.path.style && k.loc.path.style[k.loc.i] === 'water') this.burst(this.glow, k.x, k.y + 0.2, k.z, 18, ['#e4f7ff', '#9fdcff', '#ffffff'], 6, 0.14, 0.7, 14);
         else this.burst(this.clay, k.x, k.y + 0.2, k.z, 10, [this.kartTheme(k).shoulder, '#e8dde8'], 4, 0.4, 0.6, 4);
         break;
+      case 'dive': {
+        // a crown of spray on the surface behind, and a cloud of bubbles round the kart
+        if (!k) break;
+        const W = this.world.def.water, top = W ? (W.surface !== undefined ? W.surface : W.level) : k.y;
+        this.burst(this.glow, k.x - Math.cos(k.head) * 2, top + 0.3, k.z - Math.sin(k.head) * 2, 70, ['#e4f7ff', '#9fdcff', '#ffffff'], 11, 0.2, 1.0, 14);
+        this.burst(this.glow, k.x, k.y + 0.8, k.z, 46, ['#e8fbff', '#bfefff', '#ffffff'], 5, 0.16, 1.4, -3);
+        break;
+      }
+      case 'breach':
       case 'bigsplash': {
         // a wall of spray: a fountain of droplets, foam and a second, slower swell
         if (!k) break;
