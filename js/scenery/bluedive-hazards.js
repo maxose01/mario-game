@@ -734,19 +734,23 @@
     place: false,
     build(fx, h, hm) {
       const body = new THREE.Group();
+      // it has to read in the black water: its own skin, faintly lit from within and without the
+      // clay's dark outline, and lights that shine through the murk (no fog on the eyes and spots)
+      const skin = Clay3D.material({ vertexColors: true, wobble: 0.03, freq: 1.2, emissive: 0x0f3644, rim: 0.2 });
+      hm.glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
       hm.head = new THREE.Group();
-      hm.head.add(new THREE.Mesh(SERP_HEAD(), fx.mats.clay));
+      hm.head.add(new THREE.Mesh(SERP_HEAD(), skin));
       hm.jaw = new THREE.Group();
       hm.jaw.position.set(-0.8, -0.4, 0);
-      hm.jaw.add(new THREE.Mesh(SERP_JAW(), fx.mats.clay));
+      hm.jaw.add(new THREE.Mesh(SERP_JAW(), skin));
       hm.head.add(hm.jaw);
       // great glowing eyes: you see them in the dark before the rest of it
-      const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfff27a, fog: true });
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfff27a, fog: false });
       for (const s of [-1, 1]) {
         const eye = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), eyeMat);
         eye.position.set(1.7, 1.3, s * 1.55);
         hm.head.add(eye);
-        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ color: 0x1b1726, fog: true }));
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ color: 0x1b1726, fog: false }));
         pupil.position.set(2.0, 1.3, s * 1.6);
         pupil.scale.set(0.5, 1.4, 0.5);
         hm.head.add(pupil);
@@ -757,19 +761,25 @@
       // glowing markings along the head, and a faint halo of light round it in the dark water
       const marks = [];
       for (const s of [-1, 1]) for (let k = 0; k < 4; k++) marks.push(at(GK.blob(0.26, 0.26, 0.26, '#7ff6ff', { seed: 10 + k, lump: 0 }), 0.4 - k * 0.9, 1.0 - k * 0.12, s * (1.75 - k * 0.12)));
-      hm.head.add(new THREE.Mesh(GK.merge(marks), fx.mats.glowClay));
-      const halo = fx.glowSprite(0x7ff6ff, 16);
-      halo.material.opacity = 0.35;
-      halo.position.set(0.5, 0.8, 0);
-      hm.head.add(halo);
+      hm.head.add(new THREE.Mesh(GK.merge(marks), hm.glowMat));
+      hm.halo = fx.glowSprite(0x7ff6ff, 14);
+      hm.halo.position.set(0.5, 0.8, 0);
+      hm.head.add(hm.halo);
       hm.head.scale.setScalar(1.35);
       body.add(hm.head);
-      hm.segs = new THREE.InstancedMesh(SERP_SEG(), fx.mats.clay, SERP_N);
-      hm.spots = new THREE.InstancedMesh(SERP_SPOTS(), fx.mats.glowClay, SERP_N);
+      hm.segs = new THREE.InstancedMesh(SERP_SEG(), skin, SERP_N);
+      hm.spots = new THREE.InstancedMesh(SERP_SPOTS(), hm.glowMat, SERP_N);
+      hm.spots.setColorAt(0, new THREE.Color()); // (a glow that ripples down the body: see update)
+      hm.col = new THREE.Color();
       for (const m of [hm.segs, hm.spots]) {
         m.frustumCulled = false;
         body.add(m);
       }
+      // the light it carries: lights the road round its head and the kart it is after. In the
+      // scene from the start (at 0 while it sleeps), not in its group, which hides while it
+      // sleeps: a light coming and going would rebuild every material's shader mid-race
+      hm.light = new THREE.PointLight(0x7ff6ff, 0, 36, 1.2);
+      fx.scene.add(hm.light);
       hm.M = new THREE.Matrix4();
       hm.q = new THREE.Quaternion();
       hm.v = new THREE.Vector3();
@@ -783,7 +793,10 @@
       const T = fx.race.track, p = T.main;
       const rise = h.rise || 0;
       hm.mesh.visible = rise > 0.01 || h.mode === 'chase';
-      if (!hm.mesh.visible) return;
+      if (!hm.mesh.visible) {
+        hm.light.intensity = 0;
+        return;
+      }
       const sink = (1 - rise) * 14;
       // the body: segments following the road behind the head, writhing from side to side and
       // trailing down into the deep
@@ -801,17 +814,27 @@
         hm.M.compose(hm.v.set(q.x, y, q.z), hm.q, hm.sc.set(r, r, r));
         hm.segs.setMatrixAt(k, hm.M);
         hm.spots.setMatrixAt(k, hm.M);
+        // a pulse of light running down its flanks, head to tail, again and again
+        const wave = Math.max(0, Math.sin(time * 6 - k * 0.55));
+        hm.spots.setColorAt(k, hm.col.setScalar(0.35 + 0.65 * wave * wave));
         px = q.x;
         py = y;
         pz = q.z;
       }
       hm.segs.instanceMatrix.needsUpdate = true;
       hm.spots.instanceMatrix.needsUpdate = true;
+      hm.spots.instanceColor.needsUpdate = true;
       // the head: at the hazard, along the road, rearing up as it nears its prey
       const lunge = h.gap < 12 ? 1 - h.gap / 12 : 0;
       hm.head.position.set(h.x, h.y + 1.2 + lunge * 1.2 + Math.sin(time * 2.4) * 0.3, h.z);
       hm.head.rotation.set(0, -(h.head || 0) + Math.sin(time * 2.4) * 0.12, Math.sin(time * 1.3) * 0.08 + lunge * 0.15, 'YXZ');
       hm.jaw.rotation.z = -(0.15 + (h.jaw || 0) * 0.75) * (0.8 + 0.2 * Math.sin(time * 9));
+      // its light: above and ahead of the snout, brighter as it closes in; the halo breathes
+      const fx0 = Math.cos(h.head || 0), fz0 = Math.sin(h.head || 0);
+      hm.light.position.set(h.x + fx0 * 5, hm.head.position.y + 4, h.z + fz0 * 5);
+      hm.light.intensity = rise * (40 + lunge * 15) * (0.9 + 0.1 * Math.sin(time * 3));
+      // (the halo fades as it closes in: right behind you it would only wash out the picture)
+      hm.halo.material.opacity = rise * (0.3 + 0.12 * Math.sin(time * 3)) * (1 - lunge * 0.8);
       if (hm.near && rise > 0.2 && Math.random() < CFG.particles) fx.clay.spawn(h.x + (Math.random() - 0.5) * 4, h.y + 2 + Math.random() * 2, h.z + (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 2, 2 + Math.random() * 2, (Math.random() - 0.5) * 2, 0.18 + Math.random() * 0.2, '#cfeeff', 0.9, -2, 1);
     },
     bits: () => ['#3a6680', '#c8344a', '#7ff6ff'],

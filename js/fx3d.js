@@ -922,6 +922,16 @@ class RaceFX {
         this.burst(this.glow, k.x, k.y + 0.8, k.z, 46, ['#e8fbff', '#bfefff', '#ffffff'], 5, 0.16, 1.4, -3);
         break;
       }
+      case 'serpent': {
+        // the Leviathan bursts up out of the seabed: rock flung up, a cloud of glowing bubbles
+        const h = e.a;
+        if (!h) break;
+        const p = this.race.track.main.point(h.hs, h.hd || 0, this._ep || (this._ep = {}));
+        this.burst(this.clay, p.x, p.y + 0.5, p.z, 36, ['#2a3240', '#3a4252', '#4a5468'], 10, 0.55, 1.3, 9);
+        this.burst(this.glow, p.x, p.y + 1, p.z, 70, ['#7ff6ff', '#bffbff', '#ffffff'], 7, 0.3, 1.8, -4);
+        this.burst(this.glow, p.x, p.y + 1, p.z, 24, ['#fff27a', '#7ff6ff'], 12, 0.5, 0.6, 0);
+        break;
+      }
       case 'breach':
       case 'bigsplash': {
         // a wall of spray: a fountain of droplets, foam and a second, slower swell

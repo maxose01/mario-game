@@ -359,13 +359,19 @@ class RaceView {
     v.glanceT = Math.max(0, (v.glanceT || 0) - dt);
     v.glance = U.approach(v.glance || 0, v.glanceT > 0 && v.glanceT < 2 && !lp && !back ? 1 : 0, dt * 2.6);
     if (v.glance > 0) {
+      // high up in front of the kart and a little to the side, so it is the beast's head, not
+      // the kart, in the middle of the picture (the kart sits low in it, looking over its shoulder)
       const g = U.easeInOut(v.glance), hx = Math.cos(k.head), hz = Math.sin(k.head);
-      const sw = Math.sin(g * Math.PI) * 4; // out to the side on the way round
-      v.cam.position.lerp(this._gl1.set(k.x + hx * 7 - hz * sw, k.y + 3.6, k.z + hz * 7 + hx * sw), g);
-      v.look.lerp(this._gl2.set(k.x - hx * 16, k.y + 2.6, k.z - hz * 16), g);
+      const sw = 2.5 + Math.sin(g * Math.PI) * 3; // out to the side on the way round
+      v.cam.position.lerp(this._gl1.set(k.x + hx * 6 - hz * sw, k.y + 6.5, k.z + hz * 6 + hx * sw), g);
+      const sv = this.chaser(k);
+      if (sv) this._gl2.set(U.lerp(k.x, sv.x, 0.8), Math.max(k.y + 1.5, sv.y + 2.6), U.lerp(k.z, sv.z, 0.8));
+      else this._gl2.set(k.x - hx * 16, k.y + 2.6, k.z - hz * 16);
+      v.look.lerp(this._gl2, g);
     }
     v.cam.lookAt(v.look);
-    v.cam.fov = v.fov + v.kick * v.kick * 7;
+    // (zoomed in on the glance back, so the beast fills more of the picture)
+    v.cam.fov = v.fov + v.kick * v.kick * 7 - U.easeInOut(v.glance || 0) * 22;
     // speed lines while boosting
     v.boost = U.approach(v.boost, boosting && !k.finished ? 1 : 0, dt * (boosting ? 5 : 2.5));
     if (boosting) v.boostCol = BOOST_COLS[k.starT > 0 ? 'star' : k.boostKind] || '#fff2d6';
@@ -771,14 +777,25 @@ class RaceView {
 
   // While the Leviathan is after this kart: red pulsing at the screen's foot and a gap meter,
   // faster and redder the closer its jaws are.
-  chaseWarning(ctx, v, k, w, h) {
+  // The Leviathan (a serpent hazard) chasing kart k, the nearest behind it, if any; with its gap.
+  chaser(k) {
     const sp = this.serpents || (this.serpents = this.race.items.hazards.filter((hz) => hz.kind === 'serpent'));
-    let gap = Infinity;
+    let best = null;
+    this._chaseGap = Infinity;
+    if (!k.loc || k.loc.path !== this.race.track.main || k.finished) return null;
     for (const hz of sp) {
-      if (hz.mode !== 'chase' || hz.rise < 0.3 || !k.loc || k.loc.path !== this.race.track.main || k.finished) continue;
+      if (hz.mode !== 'chase') continue;
       const g = k.loc.mainS - hz.hs;
-      if (g > -2 && g < gap) gap = g;
+      if (g > -2 && g < this._chaseGap) {
+        this._chaseGap = g;
+        best = hz;
+      }
     }
+    return best;
+  }
+  chaseWarning(ctx, v, k, w, h) {
+    const sv = this.chaser(k);
+    const gap = sv && sv.rise >= 0.3 ? this._chaseGap : Infinity;
     v.chase = U.approach(v.chase || 0, gap < 45 ? 1 : 0, 1 / 30);
     if (v.chase <= 0) return;
     const near = gap < 45 ? U.clamp(1 - gap / 45, 0, 1) : 0;
