@@ -290,13 +290,14 @@ const App = {
         // a new race waits for everyone's Ready (restarting the race on screen doesn't)
         if (act !== 'restart' && !this.readyCheck()) return;
         this.paused = false;
-        return this.startRace();
+        // (straight on from the results, or a restart: the grid carries over; see startRace)
+        return this.startRace(act === 'start' ? null : act);
       case 'next': {
         if (!this.readyCheck()) return;
         const i = TRACK_DEFS.findIndex((t) => t.id === s.track);
         s.track = TRACK_DEFS[(i + 1) % TRACK_DEFS.length].id;
         Party.saveSettings();
-        return this.startRace();
+        return this.startRace('next');
       }
       case 'lobby':
         this.paused = false;
@@ -388,7 +389,12 @@ const App = {
   },
 
   // ---------- racing ----------
-  startRace() {
+  // carry: how the race follows the one before. 'again' or 'next' (straight on from its results):
+  // the same bots come back and everyone lines up in the order they finished it, the winner on
+  // pole; 'restart': the same field lines up as that race did. Otherwise (a race started from
+  // the lobby) new bots, with the humans at the back. Anyone who wasn't in the race before
+  // starts behind those who were.
+  startRace(carry) {
     const humans = Party.list();
     if (!humans.length) {
       this.toast('Add a racer first');
@@ -399,19 +405,36 @@ const App = {
     this.endRace('restart');
     this.stopDemo();
     const s = Party.settings;
-    const racers = [];
+    const racers = [], keys = [];
     const rnd = U.rng((Math.random() * 1e9) | 0);
+    const prev = this.lineup;
+    const grid = prev && carry ? (carry === 'restart' ? prev.start : prev.finish) : null;
     for (const p of humans) {
       p.inputAge = 0;
       p.result = null;
       p.kartIdx = racers.length;
-      racers.push({ name: p.name, config: p.config, bot: false, slot: p.slot, color: SLOT_COLORS[p.slot] });
+      const key = Save.walletKey(p);
+      keys.push(key);
+      racers.push({ name: p.name, config: p.config, bot: false, slot: p.slot, color: SLOT_COLORS[p.slot], grid: grid ? grid.get(key) : undefined });
     }
     const total = s.bots ? 8 : humans.length;
     const used = humans.map((p) => p.config.character);
+    // the bots of the race before, back for this one (any whose character a human now drives
+    // stays out)
+    if (grid) {
+      // (the best placed first, should there be fewer seats for bots now)
+      const at = (b) => (grid.has(b.key) ? grid.get(b.key) : Infinity);
+      for (const b of prev.bots.slice().sort((a, c) => at(a) - at(c))) {
+        if (racers.length >= total || used.includes(b.config.character)) continue;
+        used.push(b.config.character);
+        keys.push(b.key);
+        racers.push({ name: b.name, config: b.config, bot: true, grid: grid.get(b.key) });
+      }
+    }
     while (racers.length < total) {
       const cfg = randomKart(rnd, used);
       used.push(cfg.character);
+      keys.push('bot:' + cfg.character);
       racers.push({ name: findPart('character', cfg.character).name, config: cfg, bot: true });
     }
     // racing alone without bots: the staff ghost shows the way (and the time to beat)
@@ -419,6 +442,10 @@ const App = {
     const def = TRACK_DEFS.find((t) => t.id === s.track) || {};
     // the cargo-plane drop takes longer than the usual sweep down the start straight
     this.race = new Race({ track: s.track, laps: s.laps, cc: s.cc, racers, items: s.items, intro: def.planeDrop ? 4.6 : 2.6 });
+    // who raced, and where they lined up (the finishing order is added with the results)
+    const start = new Map();
+    keys.forEach((key, i) => start.set(key, this.race.karts[i].gridSlot));
+    this.lineup = { keys, start, finish: null, bots: racers.map((r, i) => r.bot && !r.ghost && { key: keys[i], name: r.name, config: r.config }).filter(Boolean) };
     Monitor.raceStart(this.race, humans);
     this.view = new RaceView(this.race, humans.map((p) => ({ slot: p.slot, idx: p.kartIdx, touch: p.src === 'touch' })));
     // every shader compiled and every mesh uploaded now, not the first time it comes into view
@@ -917,6 +944,12 @@ const App = {
     const health = Monitor.raceEnd(race);
     if (health) news.push(health);
     this.lastResults = rows;
+    // the finishing order, for the grid of a race straight after this one (0 = pole)
+    if (this.lineup) {
+      const finish = new Map();
+      rows.filter((r) => this.lineup.keys[r.idx] !== undefined).forEach((r, n) => finish.set(this.lineup.keys[r.idx], n));
+      this.lineup.finish = finish;
+    }
     const secs = race.p2p && race.sections ? race.sections.length : 0;
     const lapMode = !!race.track.def.lapMode;
     this.endRace();

@@ -599,6 +599,13 @@ try {
   await ana.click('[data-lead="again"]');
   await host.waitForFunction(() => App.screen === 'race', null, { timeout: 10000 });
   check('leader phone restarts from the results', true);
+  // straight on from the results: everyone lines up in the order they finished, against the same bots
+  const regrid = await host.evaluate(() => {
+    const lined = App.race.karts.filter((k) => !k.ghost).sort((a, b) => a.gridSlot - b.gridSlot).map((k) => k.name);
+    window.__grid = lined.join();
+    return { finished: App.lastResults.map((r) => r.name), lined };
+  });
+  check('race again: everyone lines up in the order they finished, against the same bots', regrid.lined.join() === regrid.finished.join(), JSON.stringify(regrid));
   await host.keyboard.press('Escape');
   await host.waitForSelector('#scr-pause:not([hidden])', { timeout: 5000 });
   check('Esc pauses the race', await host.evaluate(() => App.paused));
@@ -610,6 +617,8 @@ try {
   await Promise.all([closed(ana), closed(bo)]);
   const restarted = { host: await host.evaluate(() => App.race !== window.__lastRace && !App.paused && App.race.raceTime < 5), ana: await ana.isVisible('#pauseSheet'), bo: await bo.isVisible('#pauseSheet'), anaRacing: await ana.isVisible('#v-race') };
   check('the leader restarts the race from the phone\'s pause menu', restarted.host && !restarted.ana && !restarted.bo && restarted.anaRacing, JSON.stringify(restarted));
+  const regrid2 = await host.evaluate(() => App.race.karts.filter((k) => !k.ghost).sort((a, b) => a.gridSlot - b.gridSlot).map((k) => k.name).join());
+  check('a restart lines up just as the race did', regrid2 === (await host.evaluate(() => window.__grid)), regrid2);
   await ana.click('#plusBtn');
   await ana.waitForSelector('#pauseSheet:not([hidden])', { timeout: 10000 }).catch(() => {});
   await ana.click('#psQuit');

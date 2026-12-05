@@ -6,7 +6,7 @@
 // phones each read from.
 
 class Race {
-  // o: { track, laps, cc, racers: [{name, config, bot, ghost, slot, color}], items, demo, seed, intro }
+  // o: { track, laps, cc, racers: [{name, config, bot, ghost, slot, color, grid}], items, demo, seed, intro }
   constructor(o) {
     this.opts = o;
     this.track = getTrack(o.track);
@@ -34,9 +34,15 @@ class Race {
     this.events = [];
     this.karts = o.racers.map((r, i) => new Kart(this, i, r));
     this.brains = this.karts.map((k) => (k.bot ? new BotBrain(k, this.rnd) : null));
-    // humans line up at the back of the grid, like a Grand Prix; a staff ghost starts in the
-    // same slot as the first human (it passes straight through everyone)
-    const order = this.karts.filter((k) => !k.ghost).sort((a, b) => (a.bot === b.bot ? a.idx - b.idx : a.bot ? -1 : 1));
+    // the grid: racers given a place on it (racers[i].grid, 0 = pole: on a race straight after
+    // another, the place they finished in) line up in that order; the rest behind them, with the
+    // humans at the back, like a Grand Prix. A staff ghost starts in the same slot as the first
+    // human (it passes straight through everyone)
+    const pref = (k) => {
+      const g = o.racers[k.idx].grid;
+      return typeof g === 'number' ? g : Infinity;
+    };
+    const order = this.karts.filter((k) => !k.ghost).sort((a, b) => pref(a) - pref(b) || (a.bot === b.bot ? a.idx - b.idx : a.bot ? -1 : 1));
     const human = order.find((k) => !k.bot);
     order.forEach((k, slot) => this.toGrid(k, slot));
     let spare = order.length;

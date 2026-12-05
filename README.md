@@ -219,6 +219,12 @@ tree that talks and marks where its acorns will land, a ring of foam where a dol
 down, a tentacle that rears and wobbles, a fizzing fuse, a stripe of light along the floor before
 an eel's jolt), and star power bowls the critters and snowballs over.
 
+**The grid.** A race started from the lobby lines the humans up at the back, behind the bots,
+like a Grand Prix. Go straight on from the results (**Race again** or **Next course**) and the
+same bots come back and everyone lines up in the order they finished the last race: the winner
+on pole, last place at the back. Anyone who joined in between starts behind them. **Restart**
+lines the race up just as it was.
+
 **Staff ghost.** Race alone with bots off and a translucent Staff Ghost drives the course at
 full pace (it touches nothing and takes no place). Courses can set a staff time per engine
 class; the results say whether you beat it (or the ghost).
@@ -338,8 +344,8 @@ js/kart.js          kart physics: grip, drifting, mini-turbos, air, gliders, ant
                     currents, walls, falls (pure)
 js/items.js         item boxes, shells, bananas, bombs, coins, keys, gates, boost rings, hazards (pure)
 js/ai.js            bot drivers (pure)
-js/race.js          grid, countdown, laps or sections, positions, bumping, rubber-banding, the
-                    cargo-plane intro, staff ghosts (pure)
+js/race.js          grid (carried over from the last race's finish), countdown, laps or sections,
+                    positions, bumping, rubber-banding, the cargo-plane intro, staff ghosts (pure)
 js/haptics.js       what each phone's racer feels: jolts and the continuous rumble (pure)
 js/clay3d.js        clay materials (boil, rim shading, fingerprints), lumpy geometry kit, and the
                     quality switch the frame-rate governor flips
@@ -440,7 +446,8 @@ npm run test:e2e     # big screen + two phones in Chromium (needs Playwright)
   item backwards, key presses click, a wall hit jolts and braking judders the vibration motor,
   and Haptics Off keeps it still. For when things go wrong it pauses from a phone that isn't
   the leader (every phone shows the pause menu, only the leader's has Restart and Quit) and
-  carries on, restarts and quits from the leader's phone, stalls one phone's link without a
+  carries on, restarts and quits from the leader's phone (Race again must line everyone up in
+  the order they finished, and a restart just as the race did), stalls one phone's link without a
   word (the big screen must hand its kart to the autopilot, say so and log it, and the phone
   must rebuild its link and take the kart back), reconnects a phone while the results are up
   (same seat, its result again), and checks the health log: it stays hidden until developer

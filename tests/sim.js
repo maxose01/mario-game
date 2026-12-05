@@ -549,6 +549,21 @@ function run(race, secs, fn) {
   race.state = 'race';
   const [p, gh] = race.karts;
   check('a ghost starts in the human\'s grid slot', gh.gridSlot === p.gridSlot);
+  // a race straight after another: those who raced it line up in the order they finished it
+  // (grid 0 = pole), anyone new behind them, bots before humans
+  {
+    const rr = [
+      { name: 'Ann', bot: false, config: {}, grid: 2 },
+      { name: 'Ben', bot: false, config: {} },
+      { name: 'Cog', bot: true, config: {}, grid: 0 },
+      { name: 'Dot', bot: true, config: {}, grid: 1 },
+      { name: 'Eel', bot: true, config: {} },
+      { name: 'Staff Ghost', bot: true, ghost: true, config: {} },
+    ];
+    const gr = soloRace('meadow', null, rr);
+    const lined = gr.karts.filter((k) => !k.ghost).sort((a, b) => a.gridSlot - b.gridSlot).map((k) => k.name).join(' ');
+    check('a race straight after another lines up in the last finishing order, newcomers behind', lined === 'Cog Dot Ann Eel Ben' && gr.karts[5].gridSlot === gr.karts[0].gridSlot, lined);
+  }
   placeOn(race, 50, 0, 0, p);
   placeOn(race, 50, 0.4, 0, gh);
   race.brains[1] = null;
